@@ -83,6 +83,13 @@ public class Util {
         }
     }
 
+    /** Copies the first count items into an array of exactly that size. */
+    public static String[] shrink(String[] items, int count) {
+        String[] result = new String[count];
+        for (int i = 0; i < count; i++) result[i] = items[i];
+        return result;
+    }
+
     /** Turns "C7" style counters into fixed-width ids: nextId("C", 7) = "C007". */
     public static String nextId(String prefix, int number) {
         return prefix + String.format("%03d", number);

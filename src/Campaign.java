@@ -22,6 +22,11 @@ public abstract class Campaign {
     public static final String STAGE_PROTOTYPE = "PROTOTYPE";
     public static final String STAGE_REVENUE = "REVENUE";
 
+    public static final String[] SECTORS = {
+        "Technology", "Food and Beverage", "Retail", "Health", "Education",
+        "Finance", "Clean Energy", "Agriculture", "Transport", "Other"
+    };
+
     public static final int MAX_FOUNDERS = 5;
     public static final int MAX_OWNERS = 10;
     public static final int MAX_FUND_ITEMS = 5;
