@@ -25,7 +25,8 @@ public class AIFeatures {
                 + "\n\nReply in exactly this format:\n"
                 + "SCORE: (a number from 1 to 10)/10\n"
                 + "- (tip 1)\n- (tip 2)\n- (tip 3)\n"
-                + "Each tip is one sentence with one specific improvement to THIS pitch, for example a missing number or an unclear claim.";
+                + "Give exactly 3 tips, no more. Each tip is one sentence with one specific improvement to THIS pitch, "
+                + "for example a missing number or an unclear claim.";
         String reply = AIHelper.ask(prompt);
         AIHelper.log(username, "PITCH_COACH", c.getId(), reply);
         String badge = findValue(reply, "SCORE:");
@@ -81,8 +82,8 @@ public class AIFeatures {
                     + "STRENGTHS:\n- (at most 3 lines)\n"
                     + "RED FLAGS:\n- (at most 3 lines)\n"
                     + "QUESTIONS:\n- (at most 3 questions the investor should ask the founder)\n"
-                    + "Comment on whether the valuation looks high for the stage, using the valuation multiple given. "
-                    + "Be specific to this company.";
+                    + "Put your comment on whether the valuation looks high for the stage (using the valuation multiple given) "
+                    + "inside STRENGTHS or RED FLAGS. Be specific to this company. Write nothing after the QUESTIONS lines.";
             reply = AIHelper.ask(prompt);
             saveCache(c, reply);
             AIHelper.log(username, "DUE_DILIGENCE", c.getId(), reply);
