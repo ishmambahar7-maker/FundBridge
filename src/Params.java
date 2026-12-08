@@ -43,6 +43,49 @@ public class Params {
         return get(key).equals("true");
     }
 
+    /**
+     * Reads a form body like "username=ishmam&amount=500" into a Params object.
+     * %XX codes and + are turned back into the characters the user typed.
+     */
+    public static Params fromForm(String body) {
+        Params p = new Params();
+        if (body == null || body.isEmpty()) return p;
+        String[] pairs = body.split("&");
+        for (int i = 0; i < pairs.length; i++) {
+            if (pairs[i].isEmpty()) continue;
+            int eq = pairs[i].indexOf('=');
+            if (eq < 0) p.add(decode(pairs[i]), "");
+            else p.add(decode(pairs[i].substring(0, eq)), decode(pairs[i].substring(eq + 1)));
+        }
+        return p;
+    }
+
+    /** URL decoding: + is a space and %E2%82%AC style codes are UTF-8 bytes. */
+    public static String decode(String s) {
+        byte[] bytes = new byte[s.length()];
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '+') {
+                bytes[n] = (byte) ' ';
+                n++;
+            } else if (ch == '%' && i + 2 < s.length()) {
+                try {
+                    bytes[n] = (byte) Integer.parseInt(s.substring(i + 1, i + 3), 16);
+                    n++;
+                    i += 2;
+                } catch (NumberFormatException e) {
+                    bytes[n] = (byte) ch;
+                    n++;
+                }
+            } else {
+                bytes[n] = (byte) ch;
+                n++;
+            }
+        }
+        return new String(bytes, 0, n, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     public int getCount() { return count; }
     public String getKey(int i) { return keys[i]; }
     public String getValue(int i) { return values[i]; }
