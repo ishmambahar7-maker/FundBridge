@@ -159,14 +159,14 @@ public class CampaignManager {
         return readNumber(p, key, label, whole, e, key);
     }
 
-    /** Reads a number; if it can't be read, records an error on errorField and returns -1. */
+    /** Reads a number; if it can't be read, records an error on errorField and stores 0 (the error is shown). */
     private double readNumber(Params p, String key, String label, boolean whole, FieldErrors e, String errorField) {
         try {
             if (whole) return Util.parseWhole(p.get(key), label);
             return Util.parseAmount(p.get(key), label);
         } catch (InvalidInputException ex) {
             e.add(errorField, ex.getMessage());
-            return -1;
+            return 0;
         }
     }
 

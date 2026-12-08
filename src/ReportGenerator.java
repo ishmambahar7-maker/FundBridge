@@ -129,30 +129,30 @@ public class ReportGenerator {
         if (c instanceof EquityCampaign) {
             EquityCampaign eq = (EquityCampaign) c;
             double totalShares = eq.getExistingShares() + eq.getTotalUnits();
-            rows[n] = String.format("%-24s %15s %10s", "Holder", "Shares", "Owned");
+            rows[n] = String.format("%-20s %11s %8s", "Holder", "Shares", "Owned");
             n++;
             for (int i = 0; i < c.getOwnerCount(); i++) {
                 double shares = eq.getExistingShares() * c.getOwnerPercent(i) / 100;
-                rows[n] = String.format("%-24s %,15.0f %9.3f%%", shorten(c.getOwnerName(i), 24), shares, shares / totalShares * 100);
+                rows[n] = String.format("%-20s %,11.0f %7.3f%%", shorten(c.getOwnerName(i), 20), shares, shares / totalShares * 100);
                 n++;
             }
             for (int i = 0; i < list.length; i++) {
-                rows[n] = String.format("%-24s %,15.0f %9.3f%%", "Investor " + (i + 1) + " (" + list[i].getStatus() + ")",
+                rows[n] = String.format("%-20s %,11.0f %7.3f%%", "Investor " + (i + 1) + " " + list[i].getStatus(),
                         list[i].getUnits(), list[i].getUnits() / totalShares * 100);
                 n++;
             }
-            rows[n] = String.format("%-24s %,15.0f %9.3f%%", "TOTAL", totalShares, 100.0);
+            rows[n] = String.format("%-20s %,11.0f %7.3f%%", "TOTAL", totalShares, 100.0);
             n++;
         } else {
-            rows[n] = String.format("%-24s %15s  %s", "Holder", "Amount", "Terms");
+            rows[n] = String.format("%-20s %11s  %s", "Holder", "Amount", "Terms");
             n++;
             for (int i = 0; i < c.getOwnerCount(); i++) {
-                rows[n] = String.format("%-24s %15s  %s", shorten(c.getOwnerName(i), 24),
+                rows[n] = String.format("%-20s %11s  %s", shorten(c.getOwnerName(i), 20),
                         Util.trimNumber(c.getOwnerPercent(i)) + "%", "current owner");
                 n++;
             }
             for (int i = 0; i < list.length; i++) {
-                rows[n] = String.format("%-24s %15s  %s", "Investor " + (i + 1) + " (" + list[i].getStatus() + ")",
+                rows[n] = String.format("%-20s %11s  %s", "Investor " + (i + 1) + " " + list[i].getStatus(),
                         Util.money(list[i].getAmount()), c.describeHolding(list[i]));
                 n++;
             }

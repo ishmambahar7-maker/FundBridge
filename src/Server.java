@@ -52,6 +52,9 @@ public class Server implements HttpHandler {
             } else {
                 handleFile(exchange, path);
             }
+        } catch (IOException e) {
+            // the browser closed the connection (page changed or reloaded): nothing to answer
+            System.out.println("Connection closed by the browser: " + e.getMessage());
         } catch (Exception e) {
             e.printStackTrace();
             send(exchange, 500, "text/plain; charset=utf-8", "Server error: " + e.getMessage());
