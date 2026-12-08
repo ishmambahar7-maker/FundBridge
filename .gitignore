@@ -3,3 +3,6 @@ bin/
 *.class
 .DS_Store
 prototype/
+data/
+reports/
+ai_log.txt

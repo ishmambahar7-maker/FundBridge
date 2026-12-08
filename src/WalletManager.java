@@ -58,8 +58,10 @@ public class WalletManager {
     public void record(String username, String type, double amount, String campaignId, String note) {
         String id = "T" + String.format("%03d", nextTransactionNumber);
         nextTransactionNumber++;
+        note = Util.clean(note);
+        if (note.isEmpty()) note = "-";   // never save an empty last field
         addTransaction(new Transaction(id, username, PlatformClock.todayText(), type,
-                Util.round2(amount), campaignId, Util.clean(note)));
+                Util.round2(amount), campaignId, note));
     }
 
     /** One user's history, newest first, in an array of exactly the right size. */
