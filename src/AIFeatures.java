@@ -82,8 +82,11 @@ public class AIFeatures {
                     + "STRENGTHS:\n- (at most 3 lines)\n"
                     + "RED FLAGS:\n- (at most 3 lines)\n"
                     + "QUESTIONS:\n- (at most 3 questions the investor should ask the founder)\n"
-                    + "Put your comment on whether the valuation looks high for the stage (using the valuation multiple given) "
-                    + "inside STRENGTHS or RED FLAGS. Be specific to this company. Write nothing after the QUESTIONS lines.";
+                    + "STRENGTHS must be genuine positives only. Never put a criticism, doubt or warning under STRENGTHS. "
+                    + "If you find no real strengths, write exactly one line: - None found in the information provided.\n"
+                    + "Judge whether the valuation looks high for the stage using the valuation multiple given: if it looks high, "
+                    + "say so under RED FLAGS; mention it under STRENGTHS only if it looks reasonable or low. "
+                    + "Be specific to this company. Write nothing after the QUESTIONS lines.";
             reply = AIHelper.ask(prompt);
             saveCache(c, reply);
             AIHelper.log(username, "DUE_DILIGENCE", c.getId(), reply);
