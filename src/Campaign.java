@@ -104,6 +104,44 @@ public abstract class Campaign {
         this.status = DRAFT;
     }
 
+    /**
+     * Copies every application and state field into another campaign object.
+     * Used when the founder changes the deal type: a new EquityCampaign, SAFECampaign or
+     * RevenueShareCampaign is made and gets everything typed so far. (Inside Campaign we can
+     * read the private fields of any Campaign object, including other.)
+     */
+    public void copyApplicationTo(Campaign other) {
+        other.status = status;
+        for (int i = 0; i < founderCount; i++) other.addFounder(founderNames[i], founderRoles[i], founderLinks[i]);
+        other.pastIssues = pastIssues;
+        other.pastIssuesNote = pastIssuesNote;
+        other.company = company;
+        other.regNo = regNo;
+        other.country = country;
+        other.regDate = regDate;
+        other.website = website;
+        other.sector = sector;
+        other.stage = stage;
+        other.tagline = tagline;
+        other.problem = problem;
+        other.productLink = productLink;
+        other.customers = customers;
+        for (int m = 0; m < 3; m++) other.revenue[m] = revenue[m];
+        other.evidenceLink = evidenceLink;
+        other.raisedBefore = raisedBefore;
+        other.debts = debts;
+        for (int i = 0; i < ownerCount; i++) other.addOwner(ownerNames[i], ownerPercents[i]);
+        for (int i = 0; i < fundCount; i++) other.addFundItem(fundItems[i], fundAmounts[i]);
+        other.minTarget = minTarget;
+        other.maximum = maximum;
+        other.minInvestment = minInvestment;
+        other.durationDays = durationDays;
+        for (int i = 0; i < 3; i++) other.risks[i] = risks[i];
+        other.declarationAccepted = declarationAccepted;
+        other.rejectReason = rejectReason;
+        other.submittedDate = submittedDate;
+    }
+
     // ================= Abstract methods (each deal type overrides) =================
 
     /** EQUITY, SAFE or REVENUE_SHARE */
