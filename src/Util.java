@@ -19,8 +19,8 @@ public class Util {
 
     /** 1.5 stays 1.5, 900000.0 becomes 900000 (for share counts and percentages). */
     public static String trimNumber(double d) {
-        if (d == Math.floor(d) && Math.abs(d) < 1e15) return String.valueOf((long) d);
-        return String.valueOf(d);
+        if (d == (long) d) return "" + (long) d;
+        return "" + d;
     }
 
     /**
@@ -48,8 +48,8 @@ public class Util {
         if (text == null) return false;
         String t = text.trim().toLowerCase();
         String rest;
-        if (t.startsWith("https://")) rest = t.substring(8);
-        else if (t.startsWith("http://")) rest = t.substring(7);
+        if (t.indexOf("https://") == 0) rest = t.substring(8);
+        else if (t.indexOf("http://") == 0) rest = t.substring(7);
         else return false;
         return rest.indexOf('.') > 0 && rest.indexOf(' ') < 0;
     }
@@ -60,7 +60,7 @@ public class Util {
         String t = text.trim().replace(",", "").replace("$", "");
         try {
             double d = Double.parseDouble(t);
-            if (Double.isNaN(d) || Double.isInfinite(d)) throw new NumberFormatException();
+            if (!Double.isFinite(d)) throw new NumberFormatException();
             return d;
         } catch (NumberFormatException e) {
             throw new InvalidInputException(fieldName + " must be a number.");
@@ -69,7 +69,7 @@ public class Util {
 
     public static int parseWhole(String text, String fieldName) throws InvalidInputException {
         double d = parseAmount(text, fieldName);
-        if (d != Math.floor(d)) throw new InvalidInputException(fieldName + " must be a whole number.");
+        if (d != (long) d) throw new InvalidInputException(fieldName + " must be a whole number.");
         return (int) d;
     }
 

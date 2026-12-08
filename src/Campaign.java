@@ -1,5 +1,4 @@
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 
 /**
  * One listing application and its funding state.
@@ -158,7 +157,8 @@ public abstract class Campaign {
 
     public int getDaysLeft(LocalDate today) {
         if (deadline.isEmpty()) return durationDays;
-        long days = ChronoUnit.DAYS.between(today, LocalDate.parse(deadline));
+        // toEpochDay() = days since 1 Jan 1970, so subtracting gives the days in between
+        long days = LocalDate.parse(deadline).toEpochDay() - today.toEpochDay();
         return (int) Math.max(0, days);
     }
 

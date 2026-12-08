@@ -25,7 +25,7 @@ public class EquityCampaign extends Campaign {
     public double calculateUnits(double amount) {
         double price = getPricePerShare();
         if (price <= 0) return 0;
-        return Math.floor(amount / price);
+        return (long) (amount / price);   // casting to long drops the decimals (W02 casting)
     }
 
     /** Only the exact cost of the whole shares is charged. */
