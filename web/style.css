@@ -132,6 +132,8 @@ pre.cap { background: #f7f9fb; border: 1px solid var(--line); border-radius: 10p
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 700; margin: 22px 0 8px; }
 .bignum { font-size: 26px; font-weight: 700; }
+.chip-dark { text-align: right; }
+.q + .q { border-top: 1px solid #ebe4fb; padding-top: 10px; }
 .checklist label.check { padding: 6px 0; margin: 0; border-bottom: 1px solid var(--line); }
 
 /* ---------- Login ---------- */

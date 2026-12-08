@@ -132,7 +132,7 @@ public class ApiHandler {
         }
 
         // ---- Investor ----
-        if (name.equals("listings")) return listings(investor(me), p);
+        if (name.equals("listings")) return listings(me, p);
         if (name.equals("quote")) {
             String text = investments.quote(investor(me).getUsername(), p.get("id"), p.get("amount"));
             return new Json().add("ok", true).add("quote", text).toString();
@@ -343,12 +343,14 @@ public class ApiHandler {
     //  Investor pages
     // =====================================================================
 
-    private String listings(Investor inv, Params p) {
+    /** Browse page: investors and founders both see the listed campaigns (founders read-only). */
+    private String listings(User me, Params p) {
         Campaign[] list = campaigns.searchListed(p.get("search"), p.get("sector"));
         String[] items = new String[list.length];
         for (int i = 0; i < list.length; i++) items[i] = cardJson(list[i], false);
-        return new Json().add("ok", true).addRaw("campaigns", Json.array(items))
-                .add("available", wallets.getAvailable(inv.getUsername())).toString();
+        Json j = new Json().add("ok", true).addRaw("campaigns", Json.array(items));
+        if (me instanceof Investor) j.add("available", wallets.getAvailable(me.getUsername()));
+        return j.toString();
     }
 
     private String wallet(Investor inv) {
@@ -401,13 +403,20 @@ public class ApiHandler {
         }
         Json j = new Json().add("ok", true).addRaw("campaign", detailJson(c, owner || me instanceof Admin));
         boolean showCapTable = s.equals(Campaign.FUNDED) || owner || me instanceof Admin;
-        j.addRaw("capTable", Json.stringArray(showCapTable ? reports.capTable(c) : new String[0]));
+        j.addRaw("capTable", capTableJson(showCapTable ? reports.capTableRows(c) : new String[0][0]));
         if (me instanceof Investor) {
             j.add("available", wallets.getAvailable(me.getUsername()))
              .add("alreadyReported", alreadyReported(me.getUsername(), c.getId()))
              .add("myInvestment", investmentsTotalIn(me.getUsername(), c.getId()));
         }
         return j.toString();
+    }
+
+    /** [["Holder","Shares","Owned"],["Dev Kumar","1,500,000","98.613%"],...] */
+    private String capTableJson(String[][] rows) {
+        String[] items = new String[rows.length];
+        for (int i = 0; i < rows.length; i++) items[i] = Json.stringArray(rows[i]);
+        return Json.array(items);
     }
 
     private boolean alreadyReported(String username, String campaignId) {
@@ -465,7 +474,7 @@ public class ApiHandler {
                 .addRaw("flags", Json.stringArray(ListingValidator.getFlags(c)))
                 .addRaw("pastRejections", Json.array(rej))
                 .add("recentRejections", campaigns.countRecentRejections(c.getRegNo()))
-                .addRaw("capTable", Json.stringArray(reports.capTable(c))).toString();
+                .addRaw("capTable", capTableJson(reports.capTableRows(c))).toString();
     }
 
     private boolean[] readTicks(Params p) {

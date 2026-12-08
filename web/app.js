@@ -147,8 +147,13 @@ function renderHeader() {
   let nav = "";
   if (u && u.role === "INVESTOR") {
     nav = `<nav>
-      <button class="${state.view === "browse" ? "on" : ""}" onclick="renderInvestor()">Browse</button>
+      <button class="${state.view === "browse" ? "on" : ""}" onclick="renderBrowse()">Browse</button>
       <button class="${state.view === "wallet" ? "on" : ""}" onclick="renderWallet()">Wallet</button>
+    </nav>`;
+  } else if (u && u.role === "FOUNDER") {
+    nav = `<nav>
+      <button class="${state.view === "browse" ? "on" : ""}" onclick="renderBrowse()">Browse</button>
+      <button class="${state.view === "founder" || state.view === "form" ? "on" : ""}" onclick="renderFounder()">My campaigns</button>
     </nav>`;
   }
   $("top").innerHTML = `
@@ -169,9 +174,16 @@ async function refreshLegal() {
 
 function goHome() {
   if (!state.user) return renderLogin();
-  if (state.user.role === "FOUNDER") return renderFounder();
   if (state.user.role === "ADMIN") return renderAdmin("queue");
-  return renderInvestor();
+  return renderBrowse();   // investors and founders both start on the marketplace
+}
+
+/** The Back link on a campaign page returns to where the user came from. */
+function goBack() {
+  if (state.from === "founder") return renderFounder();
+  if (state.from === "wallet") return renderWallet();
+  if (state.from === "admin") return renderAdmin("campaigns");
+  return goHome();
 }
 
 async function start() {
@@ -441,6 +453,7 @@ async function runAI(boxId, name, data, title) {
 // =====================================================================
 
 async function renderCampaign(id) {
+  if (state.view !== "campaign") state.from = state.view;
   state.view = "campaign";
   renderHeader();
   const r = await api("campaign", { id });
@@ -462,12 +475,12 @@ async function renderCampaign(id) {
   if (r.capTable && r.capTable.length > 0) {
     side += `<div class="card" style="margin-top:16px"><h3>Cap table</h3>
              <p class="small muted" style="margin:4px 0 10px">Investor names are never shown.</p>
-             <pre class="cap">${esc(r.capTable.join("\n"))}</pre></div>`;
+             ${capTableHtml(r.capTable)}</div>`;
   }
   side += `<div id="ai-panels"></div>`;
 
   app().innerHTML = `
-    <button class="link" onclick="goHome()">&larr; Back</button>
+    <button class="link" onclick="goBack()">&larr; Back</button>
     <div class="head" style="margin-top:8px">
       <div><h1>${esc(card.company)}</h1><p class="muted">${esc(card.tagline)}</p></div>
       <span class="muted small">${esc(card.id)} · ${esc(card.sector)}</span>
@@ -477,11 +490,21 @@ async function renderCampaign(id) {
       <div class="sticky">${side}</div>
     </div>`;
 
-  if (role === "INVESTOR" && typeof renderCampaignInvestor === "function") {
+  if (role === "INVESTOR") {
     renderCampaignInvestor(c, r);
-  } else if (role === "FOUNDER" || role === "ADMIN") {
+  } else if (role === "ADMIN" || card.founder) {   // card.founder is only sent to the owner and the admin
     $("side-actions").innerHTML = `<button onclick="doAction('campaignReport', {id:'${esc(card.id)}'})">Save campaign report</button>`;
+  } else {
+    $("side-actions").innerHTML = `<p class="small muted">You are viewing as a founder. Only investors can invest, report or use the AI analyst.</p>`;
   }
+}
+
+/** rows[0] is the header; the TOTAL row is shown in bold. */
+function capTableHtml(rows) {
+  const head = rows[0].map((h, i) => `<th class="${i > 0 ? "num" : ""}">${esc(h)}</th>`).join("");
+  const body = rows.slice(1).map(row => `<tr ${row[0] === "TOTAL" ? 'style="font-weight:700"' : ""}>
+      ${row.map((cell, i) => `<td class="${i > 0 ? "num" : ""}">${esc(cell)}</td>`).join("")}</tr>`).join("");
+  return `<div class="tablewrap"><table class="small"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 // =====================================================================
@@ -1124,18 +1147,266 @@ async function renderReview(id) {
 }
 
 // =====================================================================
-//  Investor screens are added in the next part (renderInvestor, renderWallet,
-//  renderCampaignInvestor). Until then they show a short message.
+//  Browse (home page for investors and founders)
 // =====================================================================
 
-function renderInvestor() {
+const browse = { search: "", sector: "All" };
+
+async function renderBrowse() {
   state.view = "browse";
   renderHeader();
-  app().innerHTML = `<div class="card"><h2>Investor screens</h2><p class="muted">Coming in the next build step.</p></div>`;
+  const sectors = ["All"].concat(state.legal.sectors)
+    .map(s => `<option ${browse.sector === s ? "selected" : ""}>${esc(s)}</option>`).join("");
+  const isInvestor = state.user.role === "INVESTOR";
+  app().innerHTML = `
+    <div class="head">
+      <div>
+        <h1>Live campaigns</h1>
+        <p class="muted">${isInvestor
+          ? "Read the AI due diligence report, then invest within your limits. All-or-nothing: if a campaign misses its minimum, you are refunded."
+          : "See what other founders are raising, read-only. Your own campaigns are under My campaigns."}</p>
+      </div>
+      <div id="avail" class="chip-dark"></div>
+    </div>
+    <form class="row" id="search-form" style="margin-bottom:20px" onsubmit="return false">
+      <label for="s-text" class="hidden">Search</label>
+      <input id="s-text" placeholder="Search by company or tagline" value="${esc(browse.search)}" style="max-width:360px">
+      <label for="s-sector" class="small" style="margin:0">Sector</label>
+      <select id="s-sector" style="max-width:220px">${sectors}</select>
+      <button type="submit" class="primary">Search</button>
+    </form>
+    <div id="results"><p class="muted">Loading...</p></div>`;
+  $("search-form").onsubmit = () => {
+    browse.search = $("s-text").value;
+    browse.sector = $("s-sector").value;
+    loadListings();
+    return false;
+  };
+  $("s-sector").onchange = () => { browse.sector = $("s-sector").value; loadListings(); };
+  loadListings();
 }
 
-function renderWallet() {
-  renderInvestor();
+async function loadListings() {
+  const r = await api("listings", { search: browse.search, sector: browse.sector });
+  if (!r.ok) return showError(r);
+  if (r.available !== undefined && $("avail")) {
+    $("avail").innerHTML = `<span class="small muted">Available in your wallet</span><br><b class="bignum" style="font-size:22px">${money(r.available)}</b>`;
+  }
+  $("results").innerHTML = r.campaigns.length === 0
+    ? `<div class="card"><p>No live campaigns match your search.</p></div>`
+    : `<div class="grid">${r.campaigns.map(card => campaignCard(card, "", true)).join("")}</div>`;
 }
+
+// Old name kept so earlier calls still work
+function renderInvestor() { return renderBrowse(); }
+
+// =====================================================================
+//  Campaign page: the investor's parts
+// =====================================================================
+
+function renderCampaignInvestor(c, r) {
+  const card = c.card;
+  const id = card.id;
+  const canInvest = card.status === "LIVE";
+  let html = "";
+  if (r.myInvestment > 0) {
+    html += `<div class="notice green small">You have ${money(r.myInvestment)} in this campaign. See your Wallet for details.</div>`;
+  }
+  html += `<p class="small muted">Available in your wallet: <b>${money(r.available)}</b></p>
+    <div class="row">
+      <button class="primary" ${canInvest ? "" : "disabled"} onclick="openInvest('${esc(id)}')">Invest</button>
+      ${card.status === "LIVE" ? `<button class="danger" ${r.alreadyReported ? "disabled" : ""} onclick="openReport('${esc(id)}')">${r.alreadyReported ? "Reported" : "Report"}</button>` : ""}
+    </div>
+    ${canInvest ? "" : `<p class="small muted">This campaign is ${esc(card.status)} and does not accept money.</p>`}`;
+  $("side-actions").innerHTML = html;
+
+  $("ai-panels").innerHTML = `
+    <div class="aibox" id="dd-box" style="margin-top:16px"></div>
+    <div class="aibox" style="margin-top:16px">
+      <h3>Ask the AI about this campaign</h3>
+      <p class="small muted" style="margin:4px 0 10px">Answers use only this campaign's information. Amounts are calculated by FundBridge, not the AI. The AI never tells you whether to invest.</p>
+      <div id="chat-log" class="stack"></div>
+      <form class="row" id="ask-form" style="margin-top:10px" onsubmit="return false">
+        <label for="ask-q" class="hidden">Your question</label>
+        <input id="ask-q" placeholder="e.g. What happens to my $500 if they miss the minimum?" maxlength="300">
+        <button type="submit" class="ai">Ask</button>
+      </form>
+    </div>`;
+  $("ask-form").onsubmit = () => { askQuestion(id); return false; };
+  runAI("dd-box", "dueDiligence", { id }, "AI due diligence report");
+}
+
+async function askQuestion(id) {
+  const q = $("ask-q").value.trim();
+  if (!q) return;
+  const n = document.querySelectorAll("#chat-log .q").length;
+  const boxId = "answer-" + n;
+  $("chat-log").insertAdjacentHTML("beforeend", `
+    <div class="q"><p class="small"><b>You:</b> ${esc(q)}</p><div id="${boxId}" class="small" style="margin-top:4px"></div></div>`);
+  $("ask-q").value = "";
+  const box = $(boxId);
+  box.innerHTML = `<span class="spin"></span>Analysing...`;
+  const r = await api("askAI", { id, question: q });
+  if (!$(boxId)) return;
+  if (!r.ok) {
+    box.innerHTML = `<span class="exception-name">${esc(r.exception)} caught</span> ${esc(r.error)}`;
+    return;
+  }
+  box.innerHTML = `<p class="raw">${esc(r.raw)}</p><p class="disclaimer">${esc(r.disclaimer)}</p>`;
+}
+
+// ---------- Invest dialog ----------
+
+function openInvest(id) {
+  openModal(`
+    <h2>Invest</h2>
+    <p class="muted small">Type an amount and press Calculate. FundBridge (Java) works out exactly what you get.</p>
+    <label for="inv-amount">Amount (USD)</label>
+    <div class="row"><input id="inv-amount" inputmode="decimal" style="flex:1"><button id="inv-calc">Calculate</button></div>
+    <div id="inv-error"></div>
+    <div id="inv-quote" class="hidden" style="margin-top:12px">
+      <pre class="cap" id="inv-quote-text"></pre>
+      <div class="aibox" id="explain-box" style="margin-top:12px">
+        <h3>Explain This Deal (AI)</h3>
+        <p class="small muted" style="margin:4px 0 10px">A plain-English explanation using only the numbers above.</p>
+        <button class="ai" id="inv-explain">Explain this deal</button>
+      </div>
+      <label class="check" style="margin-top:14px"><input type="checkbox" id="inv-risk"> ${esc(state.legal.riskAcknowledgement)}</label>
+    </div>
+    <div class="actions">
+      <button onclick="closeModal()">Cancel</button>
+      <button class="primary" id="inv-confirm">Confirm investment</button>
+    </div>`);
+
+  const showInlineError = (r) => {
+    $("inv-error").innerHTML = `<div style="margin-top:10px"><span class="exception-name">${esc(r.exception)} caught</span><p class="msg">${esc(r.error)}</p></div>`;
+  };
+
+  $("inv-calc").onclick = async () => {
+    $("inv-error").innerHTML = "";
+    const r = await api("quote", { id, amount: $("inv-amount").value });
+    if (!r.ok) { $("inv-quote").classList.add("hidden"); return showInlineError(r); }
+    $("inv-quote-text").textContent = r.quote;
+    $("inv-quote").classList.remove("hidden");
+    $("explain-box").innerHTML = `<h3>Explain This Deal (AI)</h3>
+      <p class="small muted" style="margin:4px 0 10px">A plain-English explanation using only the numbers above.</p>
+      <button class="ai" id="inv-explain">Explain this deal</button>`;
+    $("inv-explain").onclick = () => runAI("explain-box", "explainDeal", { id, amount: $("inv-amount").value }, "Explain This Deal (AI)");
+  };
+
+  $("inv-confirm").onclick = async () => {
+    $("inv-error").innerHTML = "";
+    const risk = $("inv-risk") ? $("inv-risk").checked : false;
+    const r = await api("invest", { id, amount: $("inv-amount").value, risk });
+    if (!r.ok) return showInlineError(r);
+    closeModal();
+    openModal(`<h2>Investment made</h2><p>${esc(r.message)}</p>
+      <div class="actions"><button onclick="closeModal(); renderCampaign('${esc(id)}')">Back to campaign</button>
+      <button class="primary" onclick="closeModal(); renderWallet()">Open my wallet</button></div>`);
+  };
+}
+
+// ---------- Report a campaign ----------
+
+function openReport(id) {
+  const reasons = state.legal.reportReasons.map(x => `<option>${esc(x)}</option>`).join("");
+  openModal(`
+    <h2>Report this campaign</h2>
+    <p class="muted small">Your report goes to the FundBridge admin, who decides whether to pause or remove it. You can report a campaign once.</p>
+    <label for="rp-reason">Reason</label><select id="rp-reason">${reasons}</select>
+    <label for="rp-note">What did you notice?</label><textarea id="rp-note"></textarea>
+    <div id="rp-error"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="danger" id="rp-go">Send report</button></div>`);
+  $("rp-go").onclick = async () => {
+    const r = await api("reportCampaign", { id, reason: $("rp-reason").value, note: $("rp-note").value });
+    if (!r.ok) {
+      $("rp-error").innerHTML = `<div style="margin-top:10px"><span class="exception-name">${esc(r.exception)} caught</span><p class="msg">${esc(r.error)}</p></div>`;
+      return;
+    }
+    closeModal();
+    toast(r.message);
+    renderCampaign(id);
+  };
+}
+
+// =====================================================================
+//  Wallet
+// =====================================================================
+
+async function renderWallet(tab) {
+  state.view = "wallet";
+  renderHeader();
+  tab = tab || "holdings";
+  const r = await api("wallet", {});
+  if (!r.ok) return showError(r);
+
+  let limit = "";
+  if (r.yearlyLimit !== undefined) {
+    const used = Math.min(100, r.yearlyLimit > 0 ? r.usedThisYear / r.yearlyLimit * 100 : 100);
+    limit = `<div class="card" style="margin-top:16px">
+      <div class="row" style="justify-content:space-between"><h3>Retail investor limit</h3>
+        <span class="small muted">10% of your declared income per 12 months</span></div>
+      <div class="progress" style="margin-top:12px"><div class="fill" style="width:${used}%;${used >= 90 ? "background:var(--red)" : ""}"></div></div>
+      <p class="small muted">${money(r.usedThisYear)} used of ${money(r.yearlyLimit)} · ${money(Math.max(0, r.yearlyLimit - r.usedThisYear))} left</p>
+    </div>`;
+  }
+
+  let body;
+  if (tab === "holdings") {
+    body = r.holdings.length === 0 ? `<div class="card"><p>No investments yet. Browse live campaigns to start.</p></div>` : `
+      <div class="card tablewrap"><table>
+        <thead><tr><th>Campaign</th><th>Date</th><th>Status</th><th class="num">Amount</th><th>What you hold</th><th></th></tr></thead>
+        <tbody>${r.holdings.map(h => `<tr>
+          <td><button class="link" onclick="renderCampaign('${esc(h.campaignId)}')">${esc(h.company)}</button><br><span class="small muted">${esc(h.id)} · campaign ${esc(h.campaignStatus)}</span></td>
+          <td>${esc(h.date)}</td><td>${pill(h.status)}</td><td class="num">${money(h.amount)}</td>
+          <td class="small">${esc(h.holding)}</td>
+          <td>${h.canCancel ? `<button class="small danger" onclick="cancelInvestment('${esc(h.id)}', '${esc(h.company)}')">Cancel</button>` : ""}</td>
+        </tr>`).join("")}</tbody></table></div>`;
+  } else {
+    body = `<div class="card tablewrap"><table>
+        <thead><tr><th>Date</th><th>Type</th><th class="num">Amount</th><th>Campaign</th><th>Note</th></tr></thead>
+        <tbody>${r.history.map(t => `<tr>
+          <td>${esc(t.date)}</td><td>${pill(t.type)}</td><td class="num">${money(t.amount)}</td>
+          <td>${esc(t.campaignId)}</td><td class="small">${esc(t.note)}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+
+  app().innerHTML = `
+    <div class="head">
+      <div><h1>My wallet</h1><p class="muted">${esc(r.type)} · FundBridge is a simulation: no real money moves.</p></div>
+      <div class="row">
+        <button onclick="depositDialog()">Add demo funds</button>
+        <button onclick="doAction('walletReport', {})">Save wallet report</button>
+      </div>
+    </div>
+    <div class="three">
+      <div class="card"><p class="small muted">Available</p><p class="bignum">${money(r.available)}</p><p class="small muted">Ready to invest</p></div>
+      <div class="card"><p class="small muted">Held in escrow</p><p class="bignum">${money(r.held)}</p><p class="small muted">In live campaigns, refunded if they miss their minimum</p></div>
+      <div class="card"><p class="small muted">Invested</p><p class="bignum">${money(r.invested)}</p><p class="small muted">In funded campaigns</p></div>
+    </div>
+    ${limit}
+    <div class="tabs" style="margin-top:24px">
+      <button class="${tab === "holdings" ? "on" : ""}" onclick="renderWallet('holdings')">Holdings</button>
+      <button class="${tab === "history" ? "on" : ""}" onclick="renderWallet('history')">History</button>
+    </div>
+    ${body}`;
+}
+
+function cancelInvestment(investmentId, company) {
+  confirmBox("Cancel this investment?", `Your money in ${company} goes back to Available. You can cancel while the campaign is live and more than 2 days remain.`,
+    "Cancel investment", () => doAction("cancel", { investmentId }, () => renderWallet()), true);
+}
+
+function depositDialog() {
+  openModal(`
+    <h2>Add demo funds</h2>
+    <p class="muted small">FundBridge does not handle real money. Add up to $100,000 of demo money at a time.</p>
+    <label for="dp-amount">Amount (USD)</label><input id="dp-amount" inputmode="decimal" value="1000">
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" id="dp-go">Add funds</button></div>`);
+  $("dp-go").onclick = async () => {
+    const r = await doAction("deposit", { amount: $("dp-amount").value });
+    if (r) { closeModal(); renderWallet(); }
+  };
+}
+
 
 start();

@@ -233,9 +233,14 @@ public class FileManager {
             }
         }
 
-        // raised, shares and investor counts are recalculated from the investments, so they always match
+        // raised, shares and investor counts are recalculated from the investments, so they always match.
+        // A FAILED, WITHDRAWN or REMOVED campaign keeps its saved total: its money was refunded, but
+        // "raised $600 of $1,000" is still its true history.
         for (int i = 0; i < campaigns.getCampaignCount(); i++) {
-            investments.recalculate(campaigns.getCampaign(i));
+            Campaign c = campaigns.getCampaign(i);
+            String s = c.getStatus();
+            if (s.equals(Campaign.FAILED) || s.equals(Campaign.WITHDRAWN) || s.equals(Campaign.REMOVED)) continue;
+            investments.recalculate(c);
         }
     }
 

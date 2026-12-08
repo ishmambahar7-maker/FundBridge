@@ -118,46 +118,60 @@ public class ReportGenerator {
     }
 
     /**
-     * Who owns what. Investor names are never shown: they appear as Investor 1, 2, 3...
-     * Equity shows shares and %; SAFE and revenue share show amounts only.
+     * Who owns what, as rows of 3 columns (a 2D array). Row 0 is the header.
+     * Investor names are never shown: they appear as Investor 1, 2, 3...
+     * Equity shows shares and % owned; SAFE and revenue share show amounts and terms.
      */
-    public String[] capTable(Campaign c) {
+    public String[][] capTableRows(Campaign c) {
         Investment[] list = investments.getForCampaign(c.getId());
-        String[] rows = new String[c.getOwnerCount() + list.length + 3];
+        String[][] rows = new String[c.getOwnerCount() + list.length + 2][3];
         int n = 0;
 
         if (c instanceof EquityCampaign) {
             EquityCampaign eq = (EquityCampaign) c;
             double totalShares = eq.getExistingShares() + eq.getTotalUnits();
-            rows[n] = String.format("%-20s %11s %8s", "Holder", "Shares", "Owned");
+            rows[n] = new String[]{"Holder", "Shares", "Owned"};
             n++;
             for (int i = 0; i < c.getOwnerCount(); i++) {
                 double shares = eq.getExistingShares() * c.getOwnerPercent(i) / 100;
-                rows[n] = String.format("%-20s %,11.0f %7.3f%%", shorten(c.getOwnerName(i), 20), shares, shares / totalShares * 100);
+                rows[n] = new String[]{c.getOwnerName(i), String.format("%,.0f", shares),
+                        String.format("%.3f%%", shares / totalShares * 100)};
                 n++;
             }
             for (int i = 0; i < list.length; i++) {
-                rows[n] = String.format("%-20s %,11.0f %7.3f%%", "Investor " + (i + 1) + " " + list[i].getStatus(),
-                        list[i].getUnits(), list[i].getUnits() / totalShares * 100);
+                rows[n] = new String[]{"Investor " + (i + 1) + " (" + list[i].getStatus() + ")",
+                        String.format("%,.0f", list[i].getUnits()),
+                        String.format("%.3f%%", list[i].getUnits() / totalShares * 100)};
                 n++;
             }
-            rows[n] = String.format("%-20s %,11.0f %7.3f%%", "TOTAL", totalShares, 100.0);
+            rows[n] = new String[]{"TOTAL", String.format("%,.0f", totalShares), "100.000%"};
             n++;
         } else {
-            rows[n] = String.format("%-20s %11s  %s", "Holder", "Amount", "Terms");
+            rows[n] = new String[]{"Holder", "Amount", "Terms"};
             n++;
             for (int i = 0; i < c.getOwnerCount(); i++) {
-                rows[n] = String.format("%-20s %11s  %s", shorten(c.getOwnerName(i), 20),
-                        Util.trimNumber(c.getOwnerPercent(i)) + "%", "current owner");
+                rows[n] = new String[]{c.getOwnerName(i), Util.trimNumber(c.getOwnerPercent(i)) + "% owner", "current owner"};
                 n++;
             }
             for (int i = 0; i < list.length; i++) {
-                rows[n] = String.format("%-20s %11s  %s", "Investor " + (i + 1) + " " + list[i].getStatus(),
-                        Util.money(list[i].getAmount()), c.describeHolding(list[i]));
+                rows[n] = new String[]{"Investor " + (i + 1) + " (" + list[i].getStatus() + ")",
+                        Util.money(list[i].getAmount()), c.describeHolding(list[i])};
                 n++;
             }
         }
-        return Util.shrink(rows, n);
+        String[][] exact = new String[n][];
+        for (int i = 0; i < n; i++) exact[i] = rows[i];
+        return exact;
+    }
+
+    /** The same cap table as lines of text with fixed-width columns (for the .txt report). */
+    public String[] capTable(Campaign c) {
+        String[][] rows = capTableRows(c);
+        String[] lines = new String[rows.length];
+        for (int i = 0; i < rows.length; i++) {
+            lines[i] = String.format("%-24s %14s  %s", shorten(rows[i][0], 24), rows[i][1], rows[i][2]);
+        }
+        return lines;
     }
 
     // =====================================================================
