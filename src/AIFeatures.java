@@ -1,0 +1,288 @@
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.PrintWriter;
+
+/**
+ * Builds the prompts for the AI features and turns the replies into AIResult objects.
+ * The rule: Java does all the maths, the AI only does language. Every number in a
+ * prompt was calculated by Java first.
+ */
+public class AIFeatures {
+    public static final String UNAVAILABLE =
+            "AI analysis is unavailable right now. You can still view the details and continue.";
+    public static final String AI_FOLDER = "ai";
+
+    // =====================================================================
+    //  1. Pitch Coach (founder, listing form)
+    // =====================================================================
+
+    public static AIResult pitchCoach(String username, Campaign c) throws AIServiceException {
+        String prompt = "You coach startup founders on their crowdfunding pitch. Read this listing application.\n\n"
+                + describe(c)
+                + "\n\nReply in exactly this format:\n"
+                + "SCORE: (a number from 1 to 10)/10\n"
+                + "- (tip 1)\n- (tip 2)\n- (tip 3)\n"
+                + "Each tip is one sentence with one specific improvement to THIS pitch, for example a missing number or an unclear claim.";
+        String reply = AIHelper.ask(prompt);
+        AIHelper.log(username, "PITCH_COACH", c.getId(), reply);
+        String badge = findValue(reply, "SCORE:");
+        String[][] items = {bulletsAfter(reply, "SCORE:", 3)};
+        return new AIResult("PITCH_COACH", badge.isEmpty() ? AIResult.UNKNOWN : badge,
+                new String[]{"Tips"}, items, reply);
+    }
+
+    // =====================================================================
+    //  2. Review Assistant (admin, review screen)
+    // =====================================================================
+
+    public static AIResult reviewAssistant(String username, Campaign c) throws AIServiceException {
+        String[] flags = ListingValidator.getFlags(c);
+        String flagText = flags.length == 0 ? "none" : "";
+        for (int i = 0; i < flags.length; i++) flagText += "\n- " + flags[i];
+
+        String prompt = "You help the admin of a startup crowdfunding platform review a listing application for fraud, "
+                + "misleading claims and quality. Be sceptical but fair.\n\n"
+                + describe(c)
+                + "\n\nAutomatic flags raised by the platform: " + flagText
+                + "\n\nReply in exactly this format:\n"
+                + "RECOMMEND: APPROVE or REVIEW CAREFULLY or REJECT\n"
+                + "- (concern 1)\n- (concern 2)\n(at most 4 concerns, one sentence each, specific to this application)";
+        String reply = AIHelper.ask(prompt);
+        AIHelper.log(username, "REVIEW_ASSISTANT", c.getId(), reply);
+
+        String value = findValue(reply, "RECOMMEND:").toUpperCase();
+        String badge = AIResult.UNKNOWN;
+        if (value.indexOf("REVIEW") >= 0) badge = "REVIEW CAREFULLY";
+        else if (value.indexOf("REJECT") >= 0) badge = "REJECT";
+        else if (value.indexOf("APPROVE") >= 0) badge = "APPROVE";
+        String[][] items = {bulletsAfter(reply, "RECOMMEND:", 4)};
+        return new AIResult("REVIEW_ASSISTANT", badge, new String[]{"Concerns"}, items, reply);
+    }
+
+    // =====================================================================
+    //  3. Due Diligence Report (investor, campaign page) - the headline feature
+    // =====================================================================
+
+    /**
+     * Returns the saved report from ai/C001.txt if the application has not changed since,
+     * otherwise asks the AI and saves the new report. Saves credits and keeps answers stable.
+     */
+    public static AIResult dueDiligence(String username, Campaign c) throws AIServiceException {
+        String reply = readCached(c);
+        if (reply == null) {
+            String prompt = "You are an independent analyst helping a beginner investor judge a startup crowdfunding "
+                    + "campaign. You never say whether to invest; you explain strengths, risks and what to ask.\n\n"
+                    + describe(c)
+                    + "\n\nReply in exactly this format:\n"
+                    + "RISK: LOW or MEDIUM or HIGH\n"
+                    + "STRENGTHS:\n- (at most 3 lines)\n"
+                    + "RED FLAGS:\n- (at most 3 lines)\n"
+                    + "QUESTIONS:\n- (at most 3 questions the investor should ask the founder)\n"
+                    + "Comment on whether the valuation looks high for the stage, using the valuation multiple given. "
+                    + "Be specific to this company.";
+            reply = AIHelper.ask(prompt);
+            saveCache(c, reply);
+            AIHelper.log(username, "DUE_DILIGENCE", c.getId(), reply);
+        }
+        return parseDueDiligence(reply);
+    }
+
+    public static AIResult parseDueDiligence(String reply) {
+        String value = findValue(reply, "RISK:").toUpperCase();
+        String badge = AIResult.UNKNOWN;
+        if (value.indexOf("HIGH") >= 0) badge = "HIGH";
+        else if (value.indexOf("MEDIUM") >= 0) badge = "MEDIUM";
+        else if (value.indexOf("LOW") >= 0) badge = "LOW";
+        String[] names = {"Strengths", "Red flags", "Questions"};
+        String[][] items = {
+            bulletsAfter(reply, "STRENGTHS:", 3),
+            bulletsAfter(reply, "RED FLAGS:", 3),
+            bulletsAfter(reply, "QUESTIONS:", 3)
+        };
+        return new AIResult("DUE_DILIGENCE", badge, names, items, reply);
+    }
+
+    /** The risk badge for a campaign card, or "" if no report has been made yet (no AI call). */
+    public static String getCachedRisk(Campaign c) {
+        String reply = readCached(c);
+        if (reply == null) return "";
+        return parseDueDiligence(reply).getBadge();
+    }
+
+    // =====================================================================
+    //  4. Explain This Deal (investor, invest dialog)
+    // =====================================================================
+
+    /** javaNumbers comes from InvestmentManager.quote(), so the AI never calculates anything. */
+    public static AIResult explainDeal(String username, Campaign c, String javaNumbers) throws AIServiceException {
+        String prompt = "Explain this startup investment to a complete beginner in under 120 words. "
+                + "Use ONLY the numbers given below and never calculate new ones. Cover what they are buying, "
+                + "how they could make money, and what happens if the company fails. Do not tell them whether to invest.\n\n"
+                + "Company: " + c.getCompany() + " (" + c.getSector() + ")\n"
+                + "Deal: " + c.describeTerms() + "\n"
+                + "Numbers calculated by the platform:\n" + javaNumbers;
+        String reply = AIHelper.ask(prompt);
+        AIHelper.log(username, "EXPLAIN_DEAL", c.getId(), reply);
+        return new AIResult("EXPLAIN_DEAL", "Explained", new String[0], new String[0][0], reply);
+    }
+
+    // =====================================================================
+    //  5. Ask the AI (chat box on every campaign page)
+    // =====================================================================
+
+    /**
+     * Answers an investor's own question using only this campaign's information.
+     * If the question mentions an amount, the page first gets Java's numbers (javaNumbers).
+     */
+    public static AIResult askAI(String username, Campaign c, String question, String javaNumbers)
+            throws AIServiceException, InvalidInputException {
+        question = Util.clean(question);
+        if (question.length() < 5) throw new InvalidInputException("Type a question of at least 5 characters.");
+        if (question.length() > 300) throw new InvalidInputException("Keep the question under 300 characters.");
+
+        String prompt = "You answer a beginner investor's question about ONE startup crowdfunding campaign. "
+                + "Use only the campaign information below and general knowledge of how crowdfunding works. "
+                + "Never say whether to invest; explain and point out risks. If the information is not given, say so. "
+                + "Answer in at most 100 words.\n\n"
+                + describe(c)
+                + "\n\nPlatform rules: all-or-nothing on the minimum target by the deadline (refund if missed); "
+                + "investors can cancel while the campaign is live and more than 2 days remain; 5% fee is paid by the founder only.";
+        if (!javaNumbers.isEmpty()) {
+            prompt += "\n\nNumbers calculated by the platform for this question (use only these):\n" + javaNumbers;
+        }
+        prompt += "\n\nQuestion: " + question;
+
+        String reply = AIHelper.ask(prompt);
+        AIHelper.log(username, "ASK_AI question=\"" + question + "\"", c.getId(), reply);
+        return new AIResult("ASK_AI", "Answer", new String[0], new String[0][0], reply);
+    }
+
+    /** Finds the first amount in a question, e.g. "what does $500 buy" gives "500". "" if none. */
+    public static String findAmount(String question) {
+        String digits = "";
+        for (int i = 0; i < question.length(); i++) {
+            char ch = question.charAt(i);
+            if (Character.isDigit(ch) || (ch == '.' && !digits.isEmpty())) {
+                digits += ch;
+            } else if (ch == ',' && !digits.isEmpty()) {
+                continue;   // 1,000 is read as 1000
+            } else if (!digits.isEmpty()) {
+                break;
+            }
+        }
+        if (digits.indexOf('.') == digits.length() - 1 && !digits.isEmpty()) digits = digits.substring(0, digits.length() - 1);
+        return digits;
+    }
+
+    // =====================================================================
+    //  Shared helpers
+    // =====================================================================
+
+    /** Everything the AI needs to know about a campaign, with Java-calculated numbers. */
+    public static String describe(Campaign c) {
+        String text = "Company: " + c.getCompany() + ", registered in " + c.getCountry() + " on " + c.getRegDate()
+                + "\nSector: " + c.getSector() + ". Stage: "
+                + (c.getStage().equals(Campaign.STAGE_REVENUE) ? "earning revenue" : "prototype, no revenue yet")
+                + "\nTagline: " + c.getTagline()
+                + "\nProblem and solution: " + c.getProblem()
+                + "\nCustomers or users: " + c.getCustomers();
+        if (c.getStage().equals(Campaign.STAGE_REVENUE)) {
+            text += "\nRevenue for the last 3 months: " + Util.money(c.getRevenue(0)) + ", " + Util.money(c.getRevenue(1))
+                    + ", " + Util.money(c.getRevenue(2)) + String.format(" (growth over 3 months: %.1f%%)", c.getRevenueGrowth());
+        }
+        text += "\nFounders:";
+        for (int i = 0; i < c.getFounderCount(); i++) text += " " + c.getFounderName(i) + " (" + c.getFounderRole(i) + ");";
+        text += "\nPast failed company or legal dispute: " + (c.hasPastIssues() ? "Yes. " + c.getPastIssuesNote() : "No");
+        text += "\nMoney raised before: " + c.getRaisedBefore() + ". Existing debts: " + c.getDebts();
+        text += "\nDeal: " + c.describeTerms();
+        text += "\nValuation multiple: " + c.getValuationMultipleText();
+        text += "\nMinimum target " + Util.money(c.getMinTarget()) + ", maximum " + Util.money(c.getMaximum())
+                + ", minimum investment " + Util.money(c.getMinInvestment()) + ", duration " + c.getDurationDays() + " days";
+        if (c.getRaised() > 0) {
+            text += "\nRaised so far: " + Util.money(c.getRaised()) + " from " + c.getInvestorCount() + " investors"
+                    + String.format(" (%.0f%% of minimum)", c.getPercentOfMinimum());
+        }
+        text += "\nUse of funds:";
+        for (int i = 0; i < c.getFundCount(); i++) text += " " + c.getFundItem(i) + " " + Util.money(c.getFundAmount(i)) + ";";
+        text += "\nRisks stated by the founder: " + c.getRisk(0) + "; " + c.getRisk(1) + "; " + c.getRisk(2);
+        return text;
+    }
+
+    /** The text after a label on its line, e.g. findValue("SCORE: 7/10", "SCORE:") gives "7/10". */
+    public static String findValue(String reply, String label) {
+        String[] lines = cleanReply(reply).split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.toUpperCase().indexOf(label) == 0) return line.substring(label.length()).trim();
+        }
+        return "";
+    }
+
+    /**
+     * The bullet lines (starting with - or a number) after a heading, stopping at the next
+     * heading in capitals ending with a colon. At most max items.
+     */
+    public static String[] bulletsAfter(String reply, String heading, int max) {
+        String[] lines = cleanReply(reply).split("\n");
+        String[] found = new String[max];
+        int count = 0;
+        boolean inside = false;
+        for (int i = 0; i < lines.length && count < max; i++) {
+            String line = lines[i].trim();
+            if (line.toUpperCase().indexOf(heading) == 0) {
+                inside = true;
+                continue;
+            }
+            if (!inside || line.isEmpty()) continue;
+            if (isHeading(line)) break;
+            if (line.charAt(0) == '-' || line.charAt(0) == '\u2022') {
+                found[count] = line.substring(1).trim();
+                count++;
+            } else if (Character.isDigit(line.charAt(0)) && line.length() > 2 && (line.charAt(1) == '.' || line.charAt(1) == ')')) {
+                found[count] = line.substring(2).trim();
+                count++;
+            }
+        }
+        return Util.shrink(found, count);
+    }
+
+    /** "RED FLAGS:" or "QUESTIONS:" style lines: capitals ending in a colon. */
+    private static boolean isHeading(String line) {
+        return line.charAt(line.length() - 1) == ':' && line.equals(line.toUpperCase()) && line.charAt(0) != '-';
+    }
+
+    /** Removes Markdown the AI sometimes adds anyway (** and #). */
+    private static String cleanReply(String reply) {
+        return reply.replace("**", "").replace("#", "").replace("\r", "");
+    }
+
+    // ----- Due diligence cache: ai/C001.txt, first line SUBMITTED=<date> -----
+
+    private static String readCached(Campaign c) {
+        File file = new File(AI_FOLDER, c.getId() + ".txt");
+        if (!file.exists()) return null;
+        String text = "";
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String first = reader.readLine();
+            if (first == null || !first.equals("SUBMITTED=" + c.getSubmittedDate())) return null;   // application changed
+            String line;
+            while ((line = reader.readLine()) != null) text += line + "\n";
+        } catch (IOException e) {
+            return null;
+        }
+        return text.trim().isEmpty() ? null : text.trim();
+    }
+
+    private static void saveCache(Campaign c, String reply) {
+        new File(AI_FOLDER).mkdirs();
+        try (PrintWriter out = new PrintWriter(new FileWriter(new File(AI_FOLDER, c.getId() + ".txt")))) {
+            out.println("SUBMITTED=" + c.getSubmittedDate());
+            out.println(reply);
+        } catch (IOException e) {
+            System.out.println("Could not save the AI report for " + c.getId());
+        }
+    }
+}
