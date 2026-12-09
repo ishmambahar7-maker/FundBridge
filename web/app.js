@@ -1188,13 +1188,15 @@ async function renderBrowse() {
     </div>
     <form class="row" id="search-form" style="margin-bottom:20px" onsubmit="return false">
       <label for="s-text" class="hidden">Search</label>
-      <input id="s-text" placeholder="Search by company or tagline" value="${esc(browse.search)}" style="max-width:360px">
+      <input id="s-text" placeholder="Search by company, tagline or ID (e.g. C002)" value="${esc(browse.search)}" style="max-width:360px">
       <label for="s-sector" class="small" style="margin:0">Sector</label>
       <select id="s-sector" style="max-width:220px">${sectors}</select>
       <button type="submit" class="primary">Search</button>
     </form>
     ${isInvestor ? copilotPanel() : ""}
-    <div id="results"><p class="muted">Loading...</p></div>`;
+    <div id="id-match"></div>
+    <div id="results"><p class="muted">Loading...</p></div>
+    <div id="for-sale"></div>`;
   $("search-form").onsubmit = () => {
     browse.search = $("s-text").value;
     browse.sector = $("s-sector").value;
@@ -1212,9 +1214,49 @@ async function loadListings() {
   if (r.available !== undefined && $("avail")) {
     $("avail").innerHTML = `<span class="small muted">Available in your wallet</span><br><b class="bignum" style="font-size:22px">${money(r.available)}</b>`;
   }
+  const isInvestor = state.user.role === "INVESTOR";
+  // Typed an ID of a funded/exited company: show it on its own, since it is not a live campaign
+  $("id-match").innerHTML = r.idMatch
+    ? `<h2 style="margin:0 0 10px">Campaign ${esc(r.idMatch.id)}</h2>
+       <p class="small muted">This campaign is no longer raising money, so it is not in the live list. Open it to see its updates${r.idMatch.type === "EQUITY" ? " and secondary market" : ""}.</p>
+       <div class="grid" style="margin-bottom:24px">${campaignCard(r.idMatch, "", true)}</div>`
+    : "";
   $("results").innerHTML = r.campaigns.length === 0
-    ? `<div class="card"><p>No live campaigns match your search.</p></div>`
+    ? (r.idMatch ? "" : `<div class="card"><p>No live campaigns match your search.</p></div>`)
     : `<div class="grid">${r.campaigns.map(card => campaignCard(card, "", true)).join("")}</div>`;
+  $("for-sale").innerHTML = sharesForSaleHtml(r.forSale || [], isInvestor);
+}
+
+// "Shares for sale" table: funded companies whose investors are selling shares
+function sharesForSaleHtml(rows, isInvestor) {
+  const intro = isInvestor
+    ? "Funded companies where other investors are selling shares. Open a company to buy. You need money in your wallet, and the same yearly limit applies."
+    : "Funded companies where investors are selling shares to each other. Founders can look but not buy.";
+  const body = rows.length === 0
+    ? `<div class="card"><p class="muted">No shares are for sale right now${browse.search || (browse.sector && browse.sector !== "All") ? " that match your search" : ""}.</p></div>`
+    : `<div class="card tablewrap"><table>
+        <thead><tr><th>Company</th><th>Sector</th><th>Shares for sale</th><th>Lowest price</th><th>Last price</th><th>Campaign price</th><th></th></tr></thead>
+        <tbody>${rows.map(x => `<tr>
+          <td><b>${esc(x.company)}</b><br><span class="small muted">${esc(x.id)} · ${x.listings} seller listing${x.listings === 1 ? "" : "s"}</span></td>
+          <td>${esc(x.sector)}</td>
+          <td>${x.shares.toLocaleString()}</td>
+          <td><b>${money(x.lowestPrice)}</b></td>
+          <td>${money(x.lastPrice)}</td>
+          <td class="muted">${money(x.campaignPrice)}</td>
+          <td><button class="${isInvestor ? "primary" : ""}" onclick="openMarket('${esc(x.id)}')">${isInvestor ? "Buy shares" : "View market"}</button></td>
+        </tr>`).join("")}</tbody></table></div>`;
+  return `<h2 style="margin:28px 0 6px">Shares for sale</h2><p class="small muted" style="margin:0 0 12px">${intro}</p>${body}`;
+}
+
+// Open a company's page and scroll to its secondary market
+async function openMarket(id) {
+  await renderCampaign(id);
+  const tryScroll = (n) => {
+    const box = $("market-box");
+    if (box && box.innerHTML.trim()) box.scrollIntoView({ behavior: "smooth", block: "start" });
+    else if (n > 0) setTimeout(() => tryScroll(n - 1), 150);
+  };
+  tryScroll(15);
 }
 
 // Old name kept so earlier calls still work

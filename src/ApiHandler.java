@@ -386,9 +386,49 @@ public class ApiHandler {
         Campaign[] list = campaigns.searchListed(p.get("search"), p.get("sector"));
         String[] items = new String[list.length];
         for (int i = 0; i < list.length; i++) items[i] = cardJson(list[i], false);
-        Json j = new Json().add("ok", true).addRaw("campaigns", Json.array(items));
+        Json j = new Json().add("ok", true).addRaw("campaigns", Json.array(items))
+                .addRaw("forSale", Json.array(sharesForSale(p.get("search"), p.get("sector"))));
+        Campaign exact = campaigns.findFinishedById(p.get("search"));
+        if (exact != null) j.addRaw("idMatch", cardJson(exact, false));
         if (me instanceof Investor) j.add("available", wallets.getAvailable(me.getUsername()));
         return j.toString();
+    }
+
+    /**
+     * The "Shares for sale" section on Browse: every funded equity company that has open
+     * listings, with how many shares are for sale, the cheapest asking price and the last trade price.
+     * Uses the same search text and sector filter as the live campaigns.
+     */
+    private String[] sharesForSale(String search, String sector) {
+        String text = Util.clean(search).toLowerCase();
+        sector = Util.clean(sector);
+        Campaign[] funded = campaigns.getByStatus(Campaign.FUNDED);
+        String[] rows = new String[funded.length];
+        int n = 0;
+        for (int i = 0; i < funded.length; i++) {
+            Campaign c = funded[i];
+            if (!(c instanceof EquityCampaign) || !market.isTradeable(c)) continue;
+            if (!campaigns.matchesSearch(c, text)) continue;
+            if (!sector.isEmpty() && !sector.equals("All") && !c.getSector().equals(sector)) continue;
+
+            Listing[] open = market.getOpenListings(c.getId());
+            if (open.length == 0) continue;
+            int shares = 0;
+            double lowest = open[0].getPricePerShare();
+            for (int k = 0; k < open.length; k++) {
+                shares += open[k].getRemaining();
+                if (open[k].getPricePerShare() < lowest) lowest = open[k].getPricePerShare();
+            }
+            EquityCampaign e = (EquityCampaign) c;
+            rows[n] = new Json().add("id", c.getId()).add("company", c.getCompany()).add("sector", c.getSector())
+                    .add("listings", open.length).add("shares", shares)
+                    .add("lowestPrice", lowest).add("lastPrice", market.getLastPrice(e))
+                    .add("campaignPrice", e.getPricePerShare()).toString();
+            n++;
+        }
+        String[] exact = new String[n];
+        for (int i = 0; i < n; i++) exact[i] = rows[i];
+        return exact;
     }
 
     /** The analytical wallet: balances, per-holding numbers and portfolio totals, all worked out in Java. */

@@ -604,14 +604,33 @@ public class CampaignManager {
             Campaign c = campaigns[i];
             boolean listed = c.getStatus().equals(Campaign.LIVE) || c.getStatus().equals(Campaign.CLOSING);
             boolean sectorOk = sector.isEmpty() || sector.equals("All") || c.getSector().equals(sector);
-            boolean textOk = text.isEmpty() || c.getCompany().toLowerCase().indexOf(text) >= 0
-                    || c.getTagline().toLowerCase().indexOf(text) >= 0;
+            boolean textOk = matchesSearch(c, text);
             if (listed && sectorOk && textOk) {
                 result[n] = c;
                 n++;
             }
         }
         return shrink(result, n);
+    }
+
+    /** Search text matches the campaign ID (C002), company name or tagline. Text must already be lower case. */
+    public boolean matchesSearch(Campaign c, String text) {
+        return text.isEmpty() || c.getId().toLowerCase().equals(text)
+                || c.getCompany().toLowerCase().indexOf(text) >= 0
+                || c.getTagline().toLowerCase().indexOf(text) >= 0;
+    }
+
+    /**
+     * A finished campaign (funded, exited or shut down) whose ID was typed into the search box.
+     * Browse only lists live campaigns, so this lets an investor jump straight to e.g. C002.
+     * Returns null if the text is not such an ID.
+     */
+    public Campaign findFinishedById(String text) {
+        Campaign c = find(Util.clean(text));
+        if (c == null) return null;
+        String s = c.getStatus();
+        if (s.equals(Campaign.FUNDED) || s.equals(Campaign.EXITED) || s.equals(Campaign.SHUT_DOWN)) return c;
+        return null;
     }
 
     private Campaign[] shrink(Campaign[] items, int n) {
