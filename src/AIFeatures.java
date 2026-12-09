@@ -249,7 +249,9 @@ public class AIFeatures {
 
     /** Everything the AI needs to know about a campaign, with Java-calculated numbers. */
     public static String describe(Campaign c) {
-        String text = "Company: " + c.getCompany() + ", registered in " + c.getCountry() + " on " + c.getRegDate()
+        String text = "Today's platform date: " + PlatformClock.todayText()
+                + "\nCompany: " + c.getCompany() + ", registered in " + c.getCountry() + " on " + c.getRegDate()
+                + companyAge(c.getRegDate())
                 + "\nSector: " + c.getSector() + ". Stage: "
                 + (c.getStage().equals(Campaign.STAGE_REVENUE) ? "earning revenue" : "prototype, no revenue yet")
                 + "\nTagline: " + c.getTagline()
@@ -257,7 +259,9 @@ public class AIFeatures {
                 + "\nCustomers or users: " + c.getCustomers();
         if (c.getStage().equals(Campaign.STAGE_REVENUE)) {
             text += "\nRevenue for the last 3 months: " + Util.money(c.getRevenue(0)) + ", " + Util.money(c.getRevenue(1))
-                    + ", " + Util.money(c.getRevenue(2)) + String.format(" (growth over 3 months: %.1f%%)", c.getRevenueGrowth());
+                    + ", " + Util.money(c.getRevenue(2)) + String.format(" (growth over 3 months: %.1f%%)", c.getRevenueGrowth())
+                    + "\nAverage monthly revenue (calculated by FundBridge): " + Util.money(c.getAverageRevenue())
+                    + ". Yearly revenue: " + Util.money(c.getYearlyRevenue());
         }
         text += "\nFounders:";
         for (int i = 0; i < c.getFounderCount(); i++) text += " " + c.getFounderName(i) + " (" + c.getFounderRole(i) + ");";
@@ -274,7 +278,22 @@ public class AIFeatures {
         text += "\nUse of funds:";
         for (int i = 0; i < c.getFundCount(); i++) text += " " + c.getFundItem(i) + " " + Util.money(c.getFundAmount(i)) + ";";
         text += "\nRisks stated by the founder: " + c.getRisk(0) + "; " + c.getRisk(1) + "; " + c.getRisk(2);
+        text += "\n(All numbers above were calculated by FundBridge. Use them exactly as given and do not work out new averages, ages or totals.)";
         return text;
+    }
+
+    /** " (about 15 months old)", worked out by Java so the AI never has to do date maths. */
+    private static String companyAge(String regDate) {
+        try {
+            java.time.LocalDate reg = java.time.LocalDate.parse(regDate);
+            long months = java.time.temporal.ChronoUnit.MONTHS.between(reg, PlatformClock.today());
+            if (months < 0) return " (a date in the future)";
+            if (months < 1) return " (less than a month old)";
+            if (months < 24) return " (about " + months + " month" + (months == 1 ? "" : "s") + " old)";
+            return " (about " + (months / 12) + " years old)";
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     /** The text after a label on its line, e.g. findValue("SCORE: 7/10", "SCORE:") gives "7/10". */
