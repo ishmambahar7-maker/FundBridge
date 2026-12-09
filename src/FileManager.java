@@ -19,6 +19,11 @@ public class FileManager {
     private WalletManager wallets;
     private CampaignManager campaigns;
     private InvestmentManager investments;
+    private MarketManager market;   // optional: set with setMarketManager
+
+    public void setMarketManager(MarketManager market) {
+        this.market = market;
+    }
 
     public FileManager(UserManager users, WalletManager wallets, CampaignManager campaigns, InvestmentManager investments) {
         this.users = users;
@@ -72,6 +77,16 @@ public class FileManager {
         for (int i = 0; i < campaigns.getReportCount(); i++) out.println(campaigns.getReport(i).toFileLine());
         out.close();
 
+        if (market != null) {
+            out = open("listings.txt");
+            for (int i = 0; i < market.getListingCount(); i++) out.println(market.getListing(i).toFileLine());
+            out.close();
+
+            out = open("trades.txt");
+            for (int i = 0; i < market.getTradeCount(); i++) out.println(market.getTrade(i).toFileLine());
+            out.close();
+        }
+
         out = open("system.txt");
         out.println("today=" + PlatformClock.todayText());
         out.close();
@@ -94,11 +109,12 @@ public class FileManager {
     }
 
     /**
-     * One line of campaigns.txt (44 fields):
+     * One line of campaigns.txt (47 fields):
      * type|id|founder|status|company|regNo|country|regDate|website|sector|stage|tagline|problem|
      * productLink|customers|rev1;rev2;rev3|evidenceLink|founders|pastIssues|pastIssuesNote|raisedBefore|
      * debts|owners|useOfFunds|risks|minTarget|maximum|raised|minInvest|duration|launchDate|deadline|
-     * term1|term2|checklist|rejectReason|reportCount|declaration|submitted|approved|noticeEnd|reviewer|fee|adminNote
+     * term1|term2|checklist|rejectReason|reportCount|declaration|submitted|approved|noticeEnd|reviewer|fee|adminNote|
+     * fundedDate|exitValuation|exitDate
      */
     public static String campaignToLine(Campaign c) {
         String founders = "";
@@ -131,7 +147,8 @@ public class FileManager {
                 + c.getChecklistText() + "|" + out(c.getRejectReason()) + "|" + c.getReportCount() + "|"
                 + c.isDeclarationAccepted() + "|" + out(c.getSubmittedDate()) + "|" + out(c.getApprovedDate()) + "|"
                 + out(c.getNoticeEndDate()) + "|" + out(c.getReviewer()) + "|" + Util.money2(c.getPlatformFee()) + "|"
-                + out(c.getAdminNote());
+                + out(c.getAdminNote()) + "|" + out(c.getFundedDate()) + "|" + Util.money2(c.getExitValuation()) + "|"
+                + out(c.getExitDate());
     }
 
     // =====================================================================
@@ -206,8 +223,10 @@ public class FileManager {
         for (int i = 0; i < lines.length; i++) {
             try {
                 String[] f = lines[i].split("\\|");
-                investments.addInvestment(new Investment(f[0], f[1], f[2], Double.parseDouble(f[3]), f[4], f[5],
-                        Double.parseDouble(f[6]), Double.parseDouble(f[7])));
+                Investment inv = new Investment(f[0], f[1], f[2], Double.parseDouble(f[3]), f[4], f[5],
+                        Double.parseDouble(f[6]), Double.parseDouble(f[7]));
+                if (f.length > 8) inv.setOrigin(f[8]);
+                investments.addInvestment(inv);
             } catch (Exception e) {
                 skip("investments.txt", i, e);
             }
@@ -233,6 +252,29 @@ public class FileManager {
             }
         }
 
+        if (market != null) {
+            lines = readLines("listings.txt");
+            for (int i = 0; i < lines.length; i++) {
+                try {
+                    String[] f = lines[i].split("\\|");
+                    market.addListing(new Listing(f[0], f[1], f[2], Integer.parseInt(f[3]), Integer.parseInt(f[4]),
+                            Double.parseDouble(f[5]), f[6], f[7]));
+                } catch (Exception e) {
+                    skip("listings.txt", i, e);
+                }
+            }
+            lines = readLines("trades.txt");
+            for (int i = 0; i < lines.length; i++) {
+                try {
+                    String[] f = lines[i].split("\\|");
+                    market.addTrade(new Trade(f[0], f[1], f[2], f[3], f[4], Integer.parseInt(f[5]),
+                            Double.parseDouble(f[6]), Double.parseDouble(f[7]), f[8]));
+                } catch (Exception e) {
+                    skip("trades.txt", i, e);
+                }
+            }
+        }
+
         // raised, shares and investor counts are recalculated from the investments, so they always match.
         // A FAILED, WITHDRAWN or REMOVED campaign keeps its saved total: its money was refunded, but
         // "raised $600 of $1,000" is still its true history.
@@ -240,7 +282,12 @@ public class FileManager {
             Campaign c = campaigns.getCampaign(i);
             String s = c.getStatus();
             if (s.equals(Campaign.FAILED) || s.equals(Campaign.WITHDRAWN) || s.equals(Campaign.REMOVED)) continue;
+            // After FUNDED, shares only change hands on the secondary market: recount the shares and
+            // holders, but keep the saved amount raised (a resale must not change what the campaign raised).
+            boolean finished = s.equals(Campaign.FUNDED) || s.equals(Campaign.EXITED) || s.equals(Campaign.SHUT_DOWN);
+            double savedRaised = c.getRaised();
             investments.recalculate(c);
+            if (finished) c.setRaised(savedRaised);
         }
     }
 
@@ -287,7 +334,7 @@ public class FileManager {
         return user;
     }
 
-    /** Reads the 44 fields written by campaignToLine, in the same order. */
+    /** Reads the fields written by campaignToLine, in the same order (44 in older files, 47 now). */
     public static Campaign campaignFromLine(String line) {
         String[] f = line.split("\\|");
         Campaign c = CampaignManager.makeCampaign(f[0], f[1], f[2]);
@@ -353,6 +400,13 @@ public class FileManager {
         c.setReviewer(in(f[41]));
         c.setPlatformFee(Double.parseDouble(f[42]));
         c.setAdminNote(in(f[43]));
+        if (f.length > 46) {   // fields added later; older files simply don't have them
+            c.setFundedDate(in(f[44]));
+            c.setExitValuation(Double.parseDouble(f[45]));
+            c.setExitDate(in(f[46]));
+        } else if (c.getStatus().equals(Campaign.FUNDED)) {
+            c.setFundedDate(c.getNoticeEndDate().isEmpty() ? c.getDeadline() : c.getNoticeEndDate());
+        }
         return c;
     }
 

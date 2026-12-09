@@ -49,6 +49,13 @@ public class RevenueShareCampaign extends Campaign {
         return Util.round2(Math.min(slice, stillOwed));
     }
 
+    /** Sold: whatever is still owed up to the cap is repaid. Shut down: nothing more is paid. */
+    @Override
+    public double exitPayout(Investment inv, double exitValuation) {
+        if (exitValuation <= 0) return 0;
+        return Util.round2(Math.max(0, inv.getUnits() - inv.getReceived()));
+    }
+
     @Override
     public double getValuation() {
         return 0;

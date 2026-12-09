@@ -15,6 +15,11 @@ public class InvestmentManager {
     private CampaignManager campaigns;
     private UserManager users;
     private WalletManager wallets;
+    private MarketManager market;   // set after it is made, so exits can close open listings
+
+    public void setMarketManager(MarketManager market) {
+        this.market = market;
+    }
 
     public InvestmentManager(CampaignManager campaigns, UserManager users, WalletManager wallets) {
         this.campaigns = campaigns;
@@ -191,6 +196,7 @@ public class InvestmentManager {
     public void issueAll(Campaign c) {
         recalculate(c);
         c.setStatus(Campaign.FUNDED);
+        c.setFundedDate(PlatformClock.todayText());
         for (int i = 0; i < investmentCount; i++) {
             Investment inv = investments[i];
             if (inv.getCampaignId().equals(c.getId()) && inv.getStatus().equals(Investment.ACTIVE)) {
@@ -203,6 +209,48 @@ public class InvestmentManager {
         c.setPlatformFee(fee);
         wallets.give(c.getFounderUsername(), c.getRaised() - fee, Transaction.PAYOUT, c.getId(),
                 "Funds raised " + Util.money(c.getRaised()) + " minus 5% platform fee " + Util.money(fee));
+    }
+
+    /**
+     * The company was sold for exitValuation (or shut down if shutDown is true).
+     * Every ISSUED holding is paid what its deal type says (polymorphism: exitPayout).
+     */
+    public String recordExit(String campaignId, String valuationText, boolean shutDown)
+            throws InvalidInputException, CampaignStateException {
+        Campaign c = campaigns.findOrThrow(campaignId);
+        if (!c.getStatus().equals(Campaign.FUNDED)) {
+            throw new CampaignStateException("Only a FUNDED company can be sold or shut down (this one is " + c.getStatus() + ").");
+        }
+        double valuation = 0;
+        if (!shutDown) {
+            valuation = Util.round2(Util.parseAmount(valuationText, "Sale valuation"));
+            if (valuation < 1000 || valuation > 100000000000.0) {
+                throw new InvalidInputException("Sale valuation must be between $1,000 and $100,000,000,000.");
+            }
+        }
+        double totalPaid = 0;
+        int holders = 0;
+        for (int i = 0; i < investmentCount; i++) {
+            Investment inv = investments[i];
+            if (!inv.getCampaignId().equals(c.getId()) || !inv.getStatus().equals(Investment.ISSUED)) continue;
+            double pay = c.exitPayout(inv, valuation);
+            inv.setReceived(inv.getReceived() + pay);
+            inv.setStatus(pay > 0 ? Investment.EXITED : Investment.WRITTEN_OFF);
+            if (pay > 0) {
+                wallets.give(inv.getInvestorUsername(), pay, Transaction.EXIT, c.getId(),
+                        c.getCompany() + " sold at " + Util.money(valuation) + " valuation");
+            } else {
+                wallets.record(inv.getInvestorUsername(), Transaction.EXIT, 0, c.getId(), c.getCompany() + " shut down: written off");
+            }
+            totalPaid += pay;
+            holders++;
+        }
+        c.setStatus(shutDown ? Campaign.SHUT_DOWN : Campaign.EXITED);
+        c.setExitValuation(valuation);
+        c.setExitDate(PlatformClock.todayText());
+        if (market != null) market.cancelAllFor(c.getId(), shutDown ? "company shut down" : "company sold");
+        if (shutDown) return c.getCompany() + " shut down: " + holders + " holdings written off.";
+        return c.getCompany() + " sold at " + Util.money(valuation) + ": " + Util.money(totalPaid) + " paid to " + holders + " holdings.";
     }
 
     /** Every ACTIVE investment is refunded and the money goes back to Available. */
@@ -245,7 +293,7 @@ public class InvestmentManager {
     //  Totals
     // =====================================================================
 
-    /** Recounts raised, total units and number of investors from the ACTIVE and ISSUED investments. */
+    /** Recounts raised, total units and number of holders from the investments that still hold units. */
     public void recalculate(Campaign c) {
         double raised = 0;
         double units = 0;
@@ -254,7 +302,9 @@ public class InvestmentManager {
         for (int i = 0; i < investmentCount; i++) {
             Investment inv = investments[i];
             if (!inv.getCampaignId().equals(c.getId())) continue;
-            if (!inv.getStatus().equals(Investment.ACTIVE) && !inv.getStatus().equals(Investment.ISSUED)) continue;
+            String st = inv.getStatus();
+            if (!st.equals(Investment.ACTIVE) && !st.equals(Investment.ISSUED)
+                    && !st.equals(Investment.EXITED) && !st.equals(Investment.WRITTEN_OFF)) continue;
             raised += inv.getAmount();
             units += inv.getUnits();
             boolean already = false;
@@ -336,13 +386,14 @@ public class InvestmentManager {
         return shrink(result, n);
     }
 
-    /** ACTIVE and ISSUED investments in one campaign (for the cap table). */
+    /** ACTIVE, ISSUED and EXITED holdings in one campaign (for the cap table). */
     public Investment[] getForCampaign(String campaignId) {
         Investment[] result = new Investment[investmentCount];
         int n = 0;
         for (int i = 0; i < investmentCount; i++) {
             Investment inv = investments[i];
-            boolean counts = inv.getStatus().equals(Investment.ACTIVE) || inv.getStatus().equals(Investment.ISSUED);
+            boolean counts = inv.getStatus().equals(Investment.ACTIVE) || inv.getStatus().equals(Investment.ISSUED)
+                    || inv.getStatus().equals(Investment.EXITED) || inv.getStatus().equals(Investment.WRITTEN_OFF);
             if (counts && inv.getCampaignId().equals(campaignId)) {
                 result[n] = inv;
                 n++;
@@ -362,6 +413,22 @@ public class InvestmentManager {
             if (investments[i].getId().equalsIgnoreCase(id)) return investments[i];
         }
         return null;
+    }
+
+    /** A holding bought from another investor on the secondary market (already ISSUED). */
+    public Investment addHolding(String username, String campaignId, double cost, double units, String origin) {
+        Investment inv = new Investment(Util.nextId("I", nextNumber), username, campaignId, Util.round2(cost),
+                PlatformClock.todayText(), Investment.ISSUED, units, 0);
+        inv.setOrigin(origin);
+        addInvestment(inv);
+        return inv;
+    }
+
+    /** After a resale: recount shares and holders but keep what the campaign raised. */
+    public void recountHolders(Campaign c) {
+        double raised = c.getRaised();
+        recalculate(c);
+        c.setRaised(raised);
     }
 
     /** Adds an investment (also used by FileManager) and keeps the next id above every id seen. */

@@ -15,6 +15,11 @@ public class ReportGenerator {
     private WalletManager wallets;
     private CampaignManager campaigns;
     private InvestmentManager investments;
+    private MarketManager market;   // optional: adds market value and sale gains to the wallet report
+
+    public void setMarketManager(MarketManager market) {
+        this.market = market;
+    }
 
     public ReportGenerator(UserManager users, WalletManager wallets, CampaignManager campaigns, InvestmentManager investments) {
         this.users = users;
@@ -46,6 +51,11 @@ public class ReportGenerator {
                 out.printf("12-month limit    %15s (used %s)%n", Util.money(inv.getYearlyLimit()),
                         Util.money(investments.investedLast12Months(username)));
             }
+            Portfolio pf = new Portfolio(username, campaigns, investments, market);
+            out.printf("Put into startups %15s%n", Util.money(pf.getTotalPutIn()));
+            out.printf("Paid back so far  %15s%n", Util.money(pf.getCashReturned()));
+            out.printf("Portfolio value   %15s%n", Util.money(pf.getCurrentValue()));
+            out.printf("Net gain or loss  %15s (%.1f%%)%n", Util.money(pf.getNetGain()), pf.getNetGainPercent());
             out.println();
             out.println("HOLDINGS");
             out.println(LINE);
@@ -198,7 +208,8 @@ public class ReportGenerator {
 
             out.println("CAMPAIGNS BY STATUS");
             String[] statuses = {Campaign.DRAFT, Campaign.PENDING, Campaign.APPROVED, Campaign.LIVE, Campaign.PAUSED,
-                    Campaign.CLOSING, Campaign.FUNDED, Campaign.FAILED, Campaign.WITHDRAWN, Campaign.REMOVED};
+                    Campaign.CLOSING, Campaign.FUNDED, Campaign.FAILED, Campaign.WITHDRAWN, Campaign.REMOVED,
+                    Campaign.EXITED, Campaign.SHUT_DOWN};
             for (int i = 0; i < statuses.length; i++) {
                 out.printf("%-10s %3d%n", statuses[i], campaigns.getByStatus(statuses[i]).length);
             }

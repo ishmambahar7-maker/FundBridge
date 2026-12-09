@@ -58,6 +58,17 @@ public class SAFECampaign extends Campaign {
         return text;
     }
 
+    /**
+     * Sold before the SAFE converted: the holder gets the larger of their money back or
+     * what they would own at the cap. If the company shut down, there is nothing left (0).
+     */
+    @Override
+    public double exitPayout(Investment inv, double exitValuation) {
+        if (exitValuation <= 0) return 0;
+        double atCap = inv.getAmount() / valuationCap * exitValuation;
+        return Util.round2(Math.max(inv.getAmount(), atCap));
+    }
+
     @Override
     public double getValuation() {
         return valuationCap;

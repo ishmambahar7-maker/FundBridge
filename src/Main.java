@@ -14,8 +14,12 @@ public class Main {
         CampaignManager campaigns = new CampaignManager(users);
         InvestmentManager investments = new InvestmentManager(campaigns, users, wallets);
         campaigns.setInvestmentManager(investments);
+        MarketManager market = new MarketManager(campaigns, users, wallets, investments);
+        investments.setMarketManager(market);
         FileManager files = new FileManager(users, wallets, campaigns, investments);
+        files.setMarketManager(market);
         ReportGenerator reports = new ReportGenerator(users, wallets, campaigns, investments);
+        reports.setMarketManager(market);
 
         try {
             if (files.isFirstRun()) {
@@ -38,7 +42,7 @@ public class Main {
         }
 
         try {
-            Server server = new Server(new ApiHandler(users, wallets, campaigns, investments, files, reports));
+            Server server = new Server(new ApiHandler(users, wallets, campaigns, investments, market, files, reports));
             int port = server.start(PORT);
             System.out.println("Platform date: " + PlatformClock.todayText());
             System.out.println("FundBridge is running. Open http://localhost:" + port + " in your browser.");

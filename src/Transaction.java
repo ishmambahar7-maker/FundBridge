@@ -6,6 +6,9 @@ public class Transaction {
     public static final String REFUND = "REFUND";
     public static final String ISSUE = "ISSUE";
     public static final String PAYOUT = "PAYOUT";
+    public static final String EXIT = "EXIT";       // paid out when the company was sold
+    public static final String BUY = "BUY";         // bought shares on the secondary market
+    public static final String SELL = "SELL";       // sold shares on the secondary market
 
     private String id;
     private String username;

@@ -297,9 +297,16 @@ public class CampaignManager {
         addRejection(new Rejection(c.getRegNo(), c.getId(), PlatformClock.todayText(), fullReason, adminUsername));
     }
 
+    /** LIVE or CLOSING (during the early-close notice) can be paused while the admin investigates. */
     public void pause(String campaignId, String note) throws CampaignStateException {
         Campaign c = findOrThrow(campaignId);
-        requireStatus(c, Campaign.LIVE, "pause");
+        if (!c.getStatus().equals(Campaign.LIVE) && !c.getStatus().equals(Campaign.CLOSING)) {
+            throw new CampaignStateException("Only a LIVE or CLOSING campaign can be paused (this one is " + c.getStatus() + ").");
+        }
+        if (c.getStatus().equals(Campaign.CLOSING)) {
+            note = note + " (early close cancelled: the founder can close early again after it resumes)";
+            c.setNoticeEndDate("");
+        }
         c.setStatus(Campaign.PAUSED);
         c.setAdminNote("Paused: " + Util.clean(note));
     }
@@ -312,14 +319,14 @@ public class CampaignManager {
     }
 
     /**
-     * Removes a LIVE or PAUSED campaign: every ACTIVE investment is refunded.
+     * Removes a LIVE, CLOSING or PAUSED campaign: every ACTIVE investment is refunded.
      * For fraud the founder's account is also suspended.
      */
     public void remove(String campaignId, String reason, boolean fraud) throws CampaignStateException, InvalidInputException {
         Campaign c = findOrThrow(campaignId);
         String s = c.getStatus();
-        if (!s.equals(Campaign.LIVE) && !s.equals(Campaign.PAUSED)) {
-            throw new CampaignStateException("Only a LIVE or PAUSED campaign can be removed (this one is " + s + ").");
+        if (!s.equals(Campaign.LIVE) && !s.equals(Campaign.PAUSED) && !s.equals(Campaign.CLOSING)) {
+            throw new CampaignStateException("Only a LIVE, CLOSING or PAUSED campaign can be removed (this one is " + s + ").");
         }
         reason = Util.clean(reason);
         if (reason.length() < 10) throw new InvalidInputException("Give a removal reason of at least 10 characters.");
@@ -476,6 +483,22 @@ public class CampaignManager {
         CampaignReport[] exact = new CampaignReport[n];
         for (int i = 0; i < n; i++) exact[i] = result[i];
         return exact;
+    }
+
+    /** A founder's past and current public campaigns (track record shown on campaign pages). */
+    public Campaign[] getTrackRecord(String founderUsername, String exceptId) {
+        Campaign[] result = new Campaign[campaignCount];
+        int n = 0;
+        for (int i = 0; i < campaignCount; i++) {
+            Campaign c = campaigns[i];
+            String s = c.getStatus();
+            boolean isPublic = !s.equals(Campaign.DRAFT) && !s.equals(Campaign.PENDING) && !s.equals(Campaign.APPROVED);
+            if (isPublic && !c.getId().equals(exceptId) && c.getFounderUsername().equalsIgnoreCase(founderUsername)) {
+                result[n] = c;
+                n++;
+            }
+        }
+        return shrink(result, n);
     }
 
     /** A founder's own campaigns. */

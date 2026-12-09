@@ -13,6 +13,7 @@ public class ApiHandler {
     private WalletManager wallets;
     private CampaignManager campaigns;
     private InvestmentManager investments;
+    private MarketManager market;
     private FileManager files;
     private ReportGenerator reports;
 
@@ -25,11 +26,12 @@ public class ApiHandler {
     private final Object lock = new Object();
 
     public ApiHandler(UserManager users, WalletManager wallets, CampaignManager campaigns,
-                      InvestmentManager investments, FileManager files, ReportGenerator reports) {
+                      InvestmentManager investments, MarketManager market, FileManager files, ReportGenerator reports) {
         this.users = users;
         this.wallets = wallets;
         this.campaigns = campaigns;
         this.investments = investments;
+        this.market = market;
         this.files = files;
         this.reports = reports;
     }
@@ -156,6 +158,21 @@ public class ApiHandler {
             String path = reports.walletReport(investor(me).getUsername());
             return new Json().add("ok", true).add("message", "Saved to " + path).toString();
         }
+        if (name.equals("sellShares")) {
+            Listing l = market.list(investor(me).getUsername(), p.get("id"), p.get("shares"), p.get("price"));
+            return saved(new Json().add("ok", true).add("message", "Listed " + l.getShares() + " shares at "
+                    + Util.money(l.getPricePerShare()) + " each. Other investors can now buy them."));
+        }
+        if (name.equals("cancelListing")) {
+            market.cancel(investor(me).getUsername(), p.get("listingId"));
+            return saved(new Json().add("ok", true).add("message", "Listing cancelled."));
+        }
+        if (name.equals("buyShares")) {
+            Trade t = market.buy(investor(me).getUsername(), p.get("listingId"), p.get("shares"));
+            Campaign c = campaigns.find(t.getCampaignId());
+            return saved(new Json().add("ok", true).add("message", "Bought " + t.getShares() + " shares of " + c.getCompany()
+                    + " for " + Util.money(t.getTotal()) + ". They are in your wallet."));
+        }
         if (name.equals("reportCampaign")) {
             campaigns.report(investor(me).getUsername(), p.get("id"), p.get("reason"), p.get("note"));
             return saved(new Json().add("ok", true).add("message", "Thank you. The report has been sent to the FundBridge admin."));
@@ -209,6 +226,11 @@ public class ApiHandler {
             String[] changes = campaigns.processDates();
             return saved(new Json().add("ok", true).add("today", PlatformClock.todayText())
                     .addRaw("changes", Json.stringArray(changes)));
+        }
+        if (name.equals("recordExit")) {
+            admin(me);
+            String msg = investments.recordExit(p.get("id"), p.get("valuation"), p.isTicked("shutDown"));
+            return saved(new Json().add("ok", true).add("message", msg));
         }
         if (name.equals("platformReport")) {
             admin(me);
@@ -353,22 +375,14 @@ public class ApiHandler {
         return j.toString();
     }
 
+    /** The analytical wallet: balances, per-holding numbers and portfolio totals, all worked out in Java. */
     private String wallet(Investor inv) {
         String u = inv.getUsername();
-        Investment[] holdings = investments.getHoldings(u);
-        String[] h = new String[holdings.length];
-        for (int i = 0; i < holdings.length; i++) {
-            Investment x = holdings[i];
-            Campaign c = campaigns.find(x.getCampaignId());
-            boolean canCancel = x.getStatus().equals(Investment.ACTIVE) && c != null
-                    && (c.getStatus().equals(Campaign.CLOSING)
-                    || (c.getStatus().equals(Campaign.LIVE) && c.getDaysLeft(PlatformClock.today()) > InvestmentManager.CANCEL_CUTOFF_DAYS));
-            h[i] = new Json().add("id", x.getId()).add("campaignId", x.getCampaignId())
-                    .add("company", c == null ? x.getCampaignId() : c.getCompany())
-                    .add("campaignStatus", c == null ? "" : c.getStatus())
-                    .add("amount", x.getAmount()).add("status", x.getStatus()).add("date", x.getDate())
-                    .add("holding", c == null ? "" : c.describeHolding(x)).add("canCancel", canCancel).toString();
-        }
+        Portfolio pf = new Portfolio(u, campaigns, investments, market);
+
+        String[] h = new String[pf.getCount()];
+        for (int i = 0; i < pf.getCount(); i++) h[i] = holdingJson(pf.getHolding(i));
+
         Transaction[] history = wallets.getHistory(u);
         String[] t = new String[history.length];
         for (int i = 0; i < history.length; i++) {
@@ -376,17 +390,76 @@ public class ApiHandler {
             t[i] = new Json().add("id", x.getId()).add("date", x.getDate()).add("type", x.getType())
                     .add("amount", x.getAmount()).add("campaignId", x.getCampaignId()).add("note", x.getNote()).toString();
         }
+
+        String[] types = new String[pf.getTypeCount()];
+        for (int i = 0; i < types.length; i++) {
+            types[i] = new Json().add("name", pf.getTypeName(i)).add("value", pf.getTypeValue(i)).toString();
+        }
+        String[] sectors = new String[pf.getSectorCount()];
+        for (int i = 0; i < sectors.length; i++) {
+            sectors[i] = new Json().add("name", pf.getSectorName(i)).add("value", pf.getSectorValue(i)).toString();
+        }
+
+        Listing[] mine = market.getListingsBy(u);
+        String[] ls = new String[mine.length];
+        for (int i = 0; i < mine.length; i++) ls[i] = listingJson(mine[i], u);
+
         Json j = new Json().add("ok", true)
                 .add("available", wallets.getAvailable(u))
                 .add("held", investments.getHeldTotal(u))
                 .add("invested", investments.getInvestedTotal(u))
                 .add("type", inv.getTypeLabel())
+                .add("totalPutIn", pf.getTotalPutIn()).add("cashReturned", pf.getCashReturned())
+                .add("currentValue", pf.getCurrentValue()).add("netGain", pf.getNetGain())
+                .add("netGainPercent", pf.getNetGainPercent())
+                .add("realisedGain", pf.getRealisedGain()).add("unrealisedGain", pf.getUnrealisedGain())
+                .addRaw("byType", Json.array(types)).addRaw("bySector", Json.array(sectors))
                 .addRaw("holdings", Json.array(h))
+                .addRaw("listings", Json.array(ls))
                 .addRaw("history", Json.array(t));
         if (inv instanceof RetailInvestor) {
             j.add("yearlyLimit", inv.getYearlyLimit()).add("usedThisYear", investments.investedLast12Months(u));
         }
         return j.toString();
+    }
+
+    /** One row of the analytical wallet. */
+    private String holdingJson(HoldingStats h) {
+        Investment x = h.investment;
+        Campaign c = h.campaign;
+        boolean canCancel = x.getStatus().equals(Investment.ACTIVE)
+                && (c.getStatus().equals(Campaign.CLOSING)
+                || (c.getStatus().equals(Campaign.LIVE) && c.getDaysLeft(PlatformClock.today()) > InvestmentManager.CANCEL_CUTOFF_DAYS));
+        boolean canSell = x.getStatus().equals(Investment.ISSUED) && market.isTradeable(c);
+        Json j = new Json().add("id", x.getId()).add("campaignId", c.getId()).add("company", c.getCompany())
+                .add("sector", c.getSector()).add("type", c.getType()).add("campaignStatus", c.getStatus())
+                .add("status", x.getStatus()).add("origin", x.getOrigin()).add("date", x.getDate())
+                .add("holding", c.describeHolding(x))
+                .add("cost", h.cost).add("cashReturned", h.cashReturned).add("currentValue", h.currentValue)
+                .add("gain", h.gain).add("gainPercent", h.gainPercent)
+                .add("canCancel", canCancel).add("canSell", canSell)
+                .add("unlockDate", market.getUnlockDate(c));
+        if (c instanceof EquityCampaign) {
+            j.add("shares", h.shares).add("ownershipPercent", h.ownershipPercent)
+             .add("pricePaid", h.pricePaid).add("currentPrice", h.currentPrice)
+             .add("listedShares", market.sharesListed(x.getInvestorUsername(), c.getId()));
+        } else if (c instanceof SAFECampaign) {
+            j.add("safeCap", h.safeCap).add("ownershipAtCap", h.ownershipAtCap);
+        } else {
+            j.add("repaymentCap", h.repaymentCap).add("stillOwed", h.stillOwed).add("repaidPercent", h.repaidPercent)
+             .add("revenuePoolPercent", h.revenuePoolPercent).add("estimatedMonthly", h.estimatedMonthly);
+        }
+        return j.toString();
+    }
+
+    private String listingJson(Listing l, String viewer) {
+        Campaign c = campaigns.find(l.getCampaignId());
+        return new Json().add("id", l.getId()).add("campaignId", l.getCampaignId())
+                .add("company", c == null ? "" : c.getCompany())
+                .add("shares", l.getShares()).add("remaining", l.getRemaining()).add("price", l.getPricePerShare())
+                .add("total", Util.round2(l.getRemaining() * l.getPricePerShare()))
+                .add("date", l.getDate()).add("status", l.getStatus())
+                .add("mine", l.getSellerUsername().equalsIgnoreCase(viewer)).toString();
     }
 
     // =====================================================================
@@ -409,6 +482,8 @@ public class ApiHandler {
              .add("alreadyReported", alreadyReported(me.getUsername(), c.getId()))
              .add("myInvestment", investmentsTotalIn(me.getUsername(), c.getId()));
         }
+        j.addRaw("trackRecord", trackRecordJson(c));
+        if (c instanceof EquityCampaign) j.addRaw("market", marketJson((EquityCampaign) c, me));
         return j.toString();
     }
 
@@ -417,6 +492,45 @@ public class ApiHandler {
         String[] items = new String[rows.length];
         for (int i = 0; i < rows.length; i++) items[i] = Json.stringArray(rows[i]);
         return Json.array(items);
+    }
+
+    /** The founder's other public campaigns and how they ended. */
+    private String trackRecordJson(Campaign c) {
+        Campaign[] past = campaigns.getTrackRecord(c.getFounderUsername(), c.getId());
+        String[] items = new String[past.length];
+        for (int i = 0; i < past.length; i++) {
+            items[i] = new Json().add("id", past[i].getId()).add("company", past[i].getCompany())
+                    .add("status", past[i].getStatus()).add("raised", past[i].getRaised())
+                    .add("minTarget", past[i].getMinTarget()).add("year", past[i].getLaunchDate().isEmpty() ? "" : past[i].getLaunchDate().substring(0, 4))
+                    .toString();
+        }
+        return Json.array(items);
+    }
+
+    /** Secondary market for one equity campaign: open listings, price history, what this user can sell. */
+    private String marketJson(EquityCampaign c, User me) {
+        Listing[] open = market.getOpenListings(c.getId());
+        String[] ls = new String[open.length];
+        for (int i = 0; i < open.length; i++) ls[i] = listingJson(open[i], me.getUsername());
+        Trade[] history = market.getTrades(c.getId());
+        String[] tr = new String[history.length];
+        for (int i = 0; i < history.length; i++) {
+            tr[i] = new Json().add("date", history[i].getDate()).add("price", history[i].getPricePerShare())
+                    .add("shares", history[i].getShares()).toString();
+        }
+        Json j = new Json().add("tradeable", market.isTradeable(c)).add("unlockDate", market.getUnlockDate(c))
+                .add("campaignPrice", c.getPricePerShare()).add("lastPrice", market.getLastPrice(c))
+                .add("minPrice", c.getPricePerShare() * MarketManager.MIN_PRICE_RATE)
+                .add("maxPrice", c.getPricePerShare() * MarketManager.MAX_PRICE_RATE)
+                .addRaw("listings", Json.array(ls)).addRaw("trades", Json.array(tr));
+        if (me instanceof Investor) {
+            int owned = (int) market.sharesOwned(me.getUsername(), c.getId());
+            j.add("myShares", owned).add("myListed", market.sharesListed(me.getUsername(), c.getId()));
+        }
+        if (c.getStatus().equals(Campaign.EXITED)) {
+            j.add("exitPrice", c.exitPricePerShare(c.getExitValuation()));
+        }
+        return j.toString();
     }
 
     private boolean alreadyReported(String username, String campaignId) {
@@ -561,7 +675,9 @@ public class ApiHandler {
                 .add("investors", c.getInvestorCount()).add("daysLeft", c.getDaysLeft(PlatformClock.today()))
                 .add("deadline", c.getDeadline()).add("minInvestment", c.getMinInvestment())
                 .add("verification", founder == null ? "NONE" : founder.getVerificationLevel())
-                .add("risk", AIFeatures.getCachedRisk(c)).add("noticeEnd", c.getNoticeEndDate());
+                .add("risk", AIFeatures.getCachedRisk(c)).add("noticeEnd", c.getNoticeEndDate())
+                .add("full", c.getStatus().equals(Campaign.LIVE) && c.isFull())
+                .add("fundedDate", c.getFundedDate()).add("exitValuation", c.getExitValuation()).add("exitDate", c.getExitDate());
         if (privateView) {
             j.add("founder", c.getFounderUsername()).add("rejectReason", c.getRejectReason())
              .add("reportCount", c.getReportCount()).add("adminNote", c.getAdminNote())

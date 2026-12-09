@@ -57,6 +57,21 @@ public class EquityCampaign extends Campaign {
         return text;
     }
 
+    /** Shares x the price per share at exit (the buyer pays for every share, old and new). */
+    @Override
+    public double exitPayout(Investment inv, double exitValuation) {
+        double totalShares = existingShares + getTotalUnits();
+        if (totalShares <= 0) return 0;
+        return Util.round2(inv.getUnits() * exitValuation / totalShares);
+    }
+
+    /** Price of one share at an exit valuation (shown in the wallet). */
+    public double exitPricePerShare(double exitValuation) {
+        double totalShares = existingShares + getTotalUnits();
+        if (totalShares <= 0) return 0;
+        return exitValuation / totalShares;
+    }
+
     @Override
     public double getValuation() {
         return preMoneyValuation;

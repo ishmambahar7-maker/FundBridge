@@ -326,6 +326,9 @@ function progressBar(card) {
 }
 
 function daysText(card) {
+  if (card.status === "EXITED") return "Sold " + card.exitDate;
+  if (card.status === "SHUT_DOWN") return "Closed " + card.exitDate;
+  if (card.status === "FUNDED" && card.fundedDate) return "Funded " + card.fundedDate;
   if (card.status === "CLOSING") return "Closing " + card.noticeEnd;
   if (card.status === "LIVE" || card.status === "PAUSED") return card.daysLeft + " days left";
   if (!card.deadline) return card.daysLeft + "-day campaign";
@@ -336,7 +339,7 @@ function campaignCard(card, extra, clickable) {
   return `
     <article class="card camp ${clickable ? "click" : ""}" ${clickable ? `onclick="renderCampaign('${esc(card.id)}')"` : ""}>
       <div class="row" style="justify-content:space-between">
-        <div class="row">${pill(card.status)} ${pill(typeLabel(card.type), "type")}</div>
+        <div class="row">${pill(card.status)} ${pill(typeLabel(card.type), "type")} ${card.full ? pill("FULLY FUNDED", "FUNDED") : ""}</div>
         <span class="small muted">${esc(card.id)}</span>
       </div>
       <div>
@@ -368,7 +371,8 @@ function applicationView(c) {
   const funds = c.funds.map(f => `<tr><td>${esc(f.item)}</td><td class="num">${money(f.amount)}</td></tr>`).join("");
   const revenue = card.stage === "REVENUE"
     ? `<dt>Revenue (last 3 months)</dt><dd>${money(c.revenue[0])} · ${money(c.revenue[1])} · ${money(c.revenue[2])}
-         <span class="muted small">(average ${money(c.averageRevenue)}/month, growth ${Number(c.revenueGrowth).toFixed(1)}%)</span></dd>
+         <span class="muted small">(average ${money(c.averageRevenue)}/month, growth ${Number(c.revenueGrowth).toFixed(1)}%)</span>
+         ${barChart(c.revenue, ["3 months ago", "2 months ago", "Last month"])}</dd>
        <dt>Revenue evidence</dt><dd><a href="${esc(c.evidenceLink)}" target="_blank" rel="noopener">${esc(c.evidenceLink)}</a></dd>`
     : "";
   return `
@@ -469,6 +473,9 @@ async function renderCampaign(id) {
       ${progressBar(card)}
       <p class="small muted">${esc(daysText(card))}</p>
       ${card.status === "CLOSING" ? `<div class="notice amber small">The founder closed early. Investors can cancel until ${esc(card.noticeEnd)}.</div>` : ""}
+      ${card.status === "EXITED" ? `<div class="notice green small"><b>Company sold</b> on ${esc(card.exitDate)} at a ${money0(card.exitValuation)} valuation. Every holder was paid out.</div>` : ""}
+      ${card.status === "SHUT_DOWN" ? `<div class="notice red small"><b>Company shut down</b> on ${esc(card.exitDate)}. Holdings were written off.</div>` : ""}
+      ${card.full ? `<div class="notice blue small"><b>Fully funded:</b> this campaign has reached its maximum and takes no more money.</div>` : ""}
       ${card.adminNote ? `<div class="notice amber small">${esc(card.adminNote)}</div>` : ""}
       <div id="side-actions"></div>
     </div>`;
@@ -486,9 +493,15 @@ async function renderCampaign(id) {
       <span class="muted small">${esc(card.id)} · ${esc(card.sector)}</span>
     </div>
     <div class="split">
-      <div class="card">${applicationView(c)}</div>
+      <div class="stack">
+        <div class="card">${applicationView(c)}</div>
+        ${trackRecordHtml(r.trackRecord, c)}
+        <div id="market-box"></div>
+      </div>
       <div class="sticky">${side}</div>
     </div>`;
+
+  if (r.market && (card.status === "FUNDED" || card.status === "EXITED")) renderMarket(card, r.market);
 
   if (role === "INVESTOR") {
     renderCampaignInvestor(c, r);
@@ -984,9 +997,10 @@ function adminCampaigns(list) {
   const rows = list.map(c => {
     let actions = `<button class="small" onclick="renderCampaign('${esc(c.id)}')">View</button>`;
     if (c.status === "PENDING") actions = `<button class="small primary" onclick="renderReview('${esc(c.id)}')">Review</button>`;
-    if (c.status === "LIVE") actions += ` <button class="small" onclick="pauseDialog('${esc(c.id)}')">Pause</button>`;
+    if (c.status === "LIVE" || c.status === "CLOSING") actions += ` <button class="small" onclick="pauseDialog('${esc(c.id)}')">Pause</button>`;
     if (c.status === "PAUSED") actions += ` <button class="small" onclick="doAction('resume', {id:'${esc(c.id)}'}, () => renderAdmin('campaigns'))">Resume</button>`;
-    if (c.status === "LIVE" || c.status === "PAUSED") actions += ` <button class="small danger" onclick="removeDialog('${esc(c.id)}')">Remove</button>`;
+    if (c.status === "LIVE" || c.status === "PAUSED" || c.status === "CLOSING") actions += ` <button class="small danger" onclick="removeDialog('${esc(c.id)}')">Remove</button>`;
+    if (c.status === "FUNDED") actions += ` <button class="small" onclick="exitDialog('${esc(c.id)}', '${esc(c.company)}')">Record exit</button>`;
     if (c.status === "DRAFT") actions = `<span class="small muted">draft</span>`;
     return `<tr>
       <td>${esc(c.id)}</td>
@@ -1207,7 +1221,7 @@ function renderInvestor() { return renderBrowse(); }
 function renderCampaignInvestor(c, r) {
   const card = c.card;
   const id = card.id;
-  const canInvest = card.status === "LIVE";
+  const canInvest = card.status === "LIVE" && !card.full;
   let html = "";
   if (r.myInvestment > 0) {
     html += `<div class="notice green small">You have ${money(r.myInvestment)} in this campaign. See your Wallet for details.</div>`;
@@ -1217,7 +1231,7 @@ function renderCampaignInvestor(c, r) {
       <button class="primary" ${canInvest ? "" : "disabled"} onclick="openInvest('${esc(id)}')">Invest</button>
       ${card.status === "LIVE" ? `<button class="danger" ${r.alreadyReported ? "disabled" : ""} onclick="openReport('${esc(id)}')">${r.alreadyReported ? "Reported" : "Report"}</button>` : ""}
     </div>
-    ${canInvest ? "" : `<p class="small muted">This campaign is ${esc(card.status)} and does not accept money.</p>`}`;
+    ${canInvest ? "" : `<p class="small muted">${card.full ? "This campaign has reached its maximum." : `This campaign is ${esc(card.status)} and does not accept money.`}</p>`}`;
   $("side-actions").innerHTML = html;
 
   $("ai-panels").innerHTML = `
@@ -1265,7 +1279,7 @@ function openInvest(id) {
     <div class="row"><input id="inv-amount" inputmode="decimal" style="flex:1"><button id="inv-calc">Calculate</button></div>
     <div id="inv-error"></div>
     <div id="inv-quote" class="hidden" style="margin-top:12px">
-      <pre class="cap" id="inv-quote-text"></pre>
+      <div class="quote-card" id="inv-quote-text"></div>
       <div class="aibox" id="explain-box" style="margin-top:12px">
         <h3>Explain This Deal (AI)</h3>
         <p class="small muted" style="margin:4px 0 10px">A plain-English explanation using only the numbers above.</p>
@@ -1286,7 +1300,11 @@ function openInvest(id) {
     $("inv-error").innerHTML = "";
     const r = await api("quote", { id, amount: $("inv-amount").value });
     if (!r.ok) { $("inv-quote").classList.add("hidden"); return showInlineError(r); }
-    $("inv-quote-text").textContent = r.quote;
+    // Java's quote is "Label: value" lines: show them as a summary card
+    $("inv-quote-text").innerHTML = r.quote.split("\n").map(line => {
+      const at = line.indexOf(": ");
+      return at > 0 ? `<div class="qrow"><span>${esc(line.slice(0, at))}</span><b>${esc(line.slice(at + 2))}</b></div>` : `<p class="small muted">${esc(line)}</p>`;
+    }).join("");
     $("inv-quote").classList.remove("hidden");
     $("explain-box").innerHTML = `<h3>Explain This Deal (AI)</h3>
       <p class="small muted" style="margin:4px 0 10px">A plain-English explanation using only the numbers above.</p>
@@ -1333,6 +1351,184 @@ function openReport(id) {
 //  Wallet
 // =====================================================================
 
+// =====================================================================
+//  Charts (simple SVG drawn from numbers Java already calculated)
+// =====================================================================
+
+/** Vertical bars, e.g. 3 months of revenue. */
+function barChart(values, labels) {
+  const max = Math.max.apply(null, values.concat([1]));
+  const w = 320, h = 130, gap = 18, bw = (w - gap * (values.length + 1)) / values.length;
+  let bars = "";
+  values.forEach((v, i) => {
+    const bh = Math.max(2, v / max * (h - 40));
+    const x = gap + i * (bw + gap), y = h - 22 - bh;
+    bars += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="4" fill="var(--accent)"></rect>
+      <text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="11" fill="var(--ink)">${money0(v)}</text>
+      <text x="${x + bw / 2}" y="${h - 6}" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(labels[i])}</text>`;
+  });
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Revenue for the last 3 months">${bars}</svg>`;
+}
+
+/** A line through trade prices over time, with the campaign price as a dashed line. */
+function lineChart(points, basePrice) {
+  const w = 520, h = 170, pad = 34;
+  const prices = points.map(p => p.price).concat([basePrice]);
+  const lo = Math.min.apply(null, prices) * 0.9, hi = Math.max.apply(null, prices) * 1.1;
+  const x = i => pad + (points.length === 1 ? (w - 2 * pad) / 2 : i * (w - 2 * pad) / (points.length - 1));
+  const y = v => h - pad - (v - lo) / (hi - lo || 1) * (h - 2 * pad);
+  const path = points.map((p, i) => (i === 0 ? "M" : "L") + x(i).toFixed(1) + " " + y(p.price).toFixed(1)).join(" ");
+  const dots = points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.price)}" r="4" fill="var(--accent)"><title>${esc(p.date)}: ${p.shares} shares at ${money(p.price)}</title></circle>`).join("");
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Share price history">
+    <line x1="${pad}" x2="${w - pad}" y1="${y(basePrice)}" y2="${y(basePrice)}" stroke="var(--muted)" stroke-dasharray="4 4"></line>
+    <text x="${w - pad}" y="${y(basePrice) - 6}" text-anchor="end" font-size="11" fill="var(--muted)">campaign price ${money(basePrice)}</text>
+    <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5"></path>${dots}
+    <text x="${pad}" y="${h - 8}" font-size="10" fill="var(--muted)">${esc(points[0].date)}</text>
+    <text x="${w - pad}" y="${h - 8}" text-anchor="end" font-size="10" fill="var(--muted)">${esc(points[points.length - 1].date)}</text>
+  </svg>`;
+}
+
+/** Horizontal share-of-total bars for the portfolio breakdowns. */
+function breakdownBars(items, labelFn) {
+  const total = items.reduce((t, x) => t + x.value, 0);
+  if (total <= 0) return `<p class="small muted">Nothing invested yet.</p>`;
+  const colors = ["#0b7a5a", "#1d4ed8", "#8f5200", "#6d28d9", "#b42318", "#0e7490", "#4d7c0f"];
+  return items.filter(x => x.value > 0).map((x, i) => {
+    const pct = x.value / total * 100;
+    return `<div class="bd-row">
+      <div class="row small" style="justify-content:space-between"><span>${esc(labelFn(x.name))}</span><span><b>${money0(x.value)}</b> · ${pct.toFixed(1)}%</span></div>
+      <div class="progress" style="margin:4px 0 10px"><div class="fill" style="width:${pct}%;background:${colors[i % colors.length]}"></div></div>
+    </div>`;
+  }).join("");
+}
+
+function gainText(v, pct) {
+  const cls = v > 0.004 ? "gain" : (v < -0.004 ? "loss" : "");
+  const sign = v > 0.004 ? "+" : (v < -0.004 ? "−" : "");
+  return `<span class="${cls}">${sign}${money(Math.abs(v))}${pct !== undefined ? ` (${sign}${Math.abs(pct).toFixed(1)}%)` : ""}</span>`;
+}
+
+// =====================================================================
+//  Founder track record (on every campaign page)
+// =====================================================================
+
+function trackRecordHtml(list, c) {
+  const name = c.founders.length > 0 ? c.founders[0].name : "This founder";
+  const body = list.length === 0
+    ? `<p class="small muted">This is ${esc(name)}'s first campaign on FundBridge.</p>`
+    : `<table class="small"><tbody>${list.map(x => `<tr>
+        <td><button class="link" onclick="renderCampaign('${esc(x.id)}')">${esc(x.company)}</button> <span class="muted">${esc(x.year)}</span></td>
+        <td>${pill(x.status)}</td><td class="num">${money0(x.raised)} of ${money0(x.minTarget)}</td></tr>`).join("")}</tbody></table>`;
+  return `<div class="card"><h3>Founder track record</h3><p class="small muted" style="margin:4px 0 10px">Other campaigns by the same founder and how they ended.</p>${body}</div>`;
+}
+
+// =====================================================================
+//  Secondary market (equity campaigns after funding)
+// =====================================================================
+
+function renderMarket(card, m) {
+  const isInvestor = state.user.role === "INVESTOR";
+  let status;
+  if (card.status === "EXITED") {
+    status = `<div class="notice green small">The company was sold, so trading has closed. Final price: <b>${money(m.exitPrice)}</b> per share.</div>`;
+  } else if (!m.tradeable) {
+    status = `<div class="notice amber small">Shares are locked until <b>${esc(m.unlockDate)}</b> (30 days after funding), like StartEngine's lock-up period. Trading opens then.</div>`;
+  } else {
+    status = `<div class="notice blue small">Trading is open. Prices between ${money(m.minPrice)} and ${money(m.maxPrice)} per share.</div>`;
+  }
+  const chart = m.trades.length > 0 ? lineChart(m.trades, m.campaignPrice) : `<p class="small muted">No trades yet. The campaign price was ${money(m.campaignPrice)} per share.</p>`;
+  const rows = m.listings.length === 0 ? `<p class="small muted">No shares are for sale right now.</p>` : `
+    <div class="tablewrap"><table class="small"><thead><tr><th>Listed</th><th class="num">Shares</th><th class="num">Price</th><th class="num">Total</th><th></th></tr></thead>
+    <tbody>${m.listings.map(l => `<tr><td>${esc(l.date)}${l.mine ? " · yours" : ""}</td><td class="num">${l.remaining.toLocaleString("en-US")}</td>
+      <td class="num">${money(l.price)}</td><td class="num">${money(l.total)}</td>
+      <td>${isInvestor && !l.mine && m.tradeable ? `<button class="small primary" onclick="buyDialog('${esc(l.id)}', ${l.remaining}, ${l.price}, '${esc(card.id)}')">Buy</button>` : ""}
+          ${l.mine ? `<button class="small" onclick="cancelListing('${esc(l.id)}', '${esc(card.id)}')">Cancel</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+  const sell = isInvestor && m.myShares > 0 && m.tradeable
+    ? `<div class="row" style="margin-top:12px"><span class="small">You own <b>${m.myShares.toLocaleString("en-US")}</b> shares (${m.myListed.toLocaleString("en-US")} listed).</span>
+         <button class="small" onclick="sellDialog('${esc(card.id)}', ${m.myShares - m.myListed}, ${m.lastPrice})">Sell shares</button></div>` : "";
+  $("market-box").innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h3>Secondary market</h3>
+        <span class="small muted">Last price <b style="color:var(--ink)">${money(m.lastPrice)}</b> per share</span></div>
+      <p class="small muted" style="margin:4px 0 10px">Investors can sell their shares to other investors after funding. Buyers pass the same limits as a normal investment.</p>
+      ${status}
+      <div style="margin:12px 0">${chart}</div>
+      ${rows}
+      ${sell}
+    </div>`;
+}
+
+function sellDialog(id, free, lastPrice) {
+  openModal(`
+    <h2>Sell shares</h2>
+    <p class="muted small">List shares for other investors to buy. You can sell up to <b>${free.toLocaleString("en-US")}</b> shares. Last price: ${money(lastPrice)}.</p>
+    <div class="two">
+      <div><label for="sl-shares">Number of shares</label><input id="sl-shares" inputmode="numeric"></div>
+      <div><label for="sl-price">Price per share (USD)</label><input id="sl-price" inputmode="decimal" value="${lastPrice}"></div>
+    </div>
+    <div id="sl-error"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" id="sl-go">List for sale</button></div>`);
+  $("sl-go").onclick = async () => {
+    const r = await api("sellShares", { id, shares: $("sl-shares").value, price: $("sl-price").value });
+    if (!r.ok) { $("sl-error").innerHTML = inlineError(r); return; }
+    closeModal(); toast(r.message); renderCampaign(id);
+  };
+}
+
+function buyDialog(listingId, remaining, price, id) {
+  openModal(`
+    <h2>Buy shares</h2>
+    <p class="muted small">${remaining.toLocaleString("en-US")} shares available at ${money(price)} each. This counts towards your investment limits, like any investment.</p>
+    <label for="by-shares">Number of shares</label><input id="by-shares" inputmode="numeric" value="${Math.min(remaining, 100)}">
+    <p class="small" id="by-total" style="margin-top:8px"></p>
+    <label class="check"><input type="checkbox" id="by-risk"> ${esc(state.legal.riskAcknowledgement)}</label>
+    <div id="by-error"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" id="by-go">Buy</button></div>`);
+  const update = () => { const n = parseInt($("by-shares").value, 10) || 0; $("by-total").innerHTML = `Total: <b>${money(n * price)}</b>`; };
+  $("by-shares").oninput = update; update();
+  $("by-go").onclick = async () => {
+    if (!$("by-risk").checked) { $("by-error").innerHTML = inlineError({ exception: "Check", error: "Tick the risk acknowledgement first." }); return; }
+    const r = await api("buyShares", { listingId, shares: $("by-shares").value });
+    if (!r.ok) { $("by-error").innerHTML = inlineError(r); return; }
+    closeModal(); toast(r.message); renderCampaign(id);
+  };
+}
+
+function cancelListing(listingId, id) {
+  doAction("cancelListing", { listingId }, () => (id ? renderCampaign(id) : renderWallet("market")));
+}
+
+function inlineError(r) {
+  return `<div style="margin-top:10px"><span class="exception-name">${esc(r.exception)} caught</span><p class="msg">${esc(r.error)}</p></div>`;
+}
+
+// =====================================================================
+//  Admin: record an exit (company sold or shut down)
+// =====================================================================
+
+function exitDialog(id, company) {
+  openModal(`
+    <h2>Record an exit: ${esc(company)}</h2>
+    <p class="muted small">Use this when a funded company is sold (acquired) or shuts down. Java pays every holder according to their deal type:
+      equity by shares owned, SAFE the larger of their money back or their value at the cap, revenue share whatever is still owed.</p>
+    <label class="check"><input type="checkbox" id="ex-shut"> The company shut down (nothing is paid; holdings are written off)</label>
+    <div id="ex-val-box"><label for="ex-val">Sale price: valuation of the whole company (USD)</label><input id="ex-val" inputmode="decimal" placeholder="e.g. 5000000"></div>
+    <div id="ex-error"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" id="ex-go">Record exit and pay holders</button></div>`);
+  $("ex-shut").onchange = () => $("ex-val-box").classList.toggle("hidden", $("ex-shut").checked);
+  $("ex-go").onclick = async () => {
+    const r = await api("recordExit", { id, valuation: $("ex-val").value, shutDown: $("ex-shut").checked });
+    if (!r.ok) { $("ex-error").innerHTML = inlineError(r); return; }
+    closeModal();
+    openModal(`<h2>Exit recorded</h2><p>${esc(r.message)}</p><div class="actions"><button class="primary" onclick="closeModal()">OK</button></div>`);
+    renderAdmin("campaigns");
+  };
+}
+
+// =====================================================================
+//  Analytical wallet
+// =====================================================================
+
 async function renderWallet(tab) {
   state.view = "wallet";
   renderHeader();
@@ -1343,7 +1539,7 @@ async function renderWallet(tab) {
   let limit = "";
   if (r.yearlyLimit !== undefined) {
     const used = Math.min(100, r.yearlyLimit > 0 ? r.usedThisYear / r.yearlyLimit * 100 : 100);
-    limit = `<div class="card" style="margin-top:16px">
+    limit = `<div class="card">
       <div class="row" style="justify-content:space-between"><h3>Retail investor limit</h3>
         <span class="small muted">10% of your declared income per 12 months</span></div>
       <div class="progress" style="margin-top:12px"><div class="fill" style="width:${used}%;${used >= 90 ? "background:var(--red)" : ""}"></div></div>
@@ -1352,43 +1548,100 @@ async function renderWallet(tab) {
   }
 
   let body;
-  if (tab === "holdings") {
-    body = r.holdings.length === 0 ? `<div class="card"><p>No investments yet. Browse live campaigns to start.</p></div>` : `
-      <div class="card tablewrap"><table>
-        <thead><tr><th>Campaign</th><th>Date</th><th>Status</th><th class="num">Amount</th><th>What you hold</th><th></th></tr></thead>
-        <tbody>${r.holdings.map(h => `<tr>
-          <td><button class="link" onclick="renderCampaign('${esc(h.campaignId)}')">${esc(h.company)}</button><br><span class="small muted">${esc(h.id)} · campaign ${esc(h.campaignStatus)}</span></td>
-          <td>${esc(h.date)}</td><td>${pill(h.status)}</td><td class="num">${money(h.amount)}</td>
-          <td class="small">${esc(h.holding)}</td>
-          <td>${h.canCancel ? `<button class="small danger" onclick="cancelInvestment('${esc(h.id)}', '${esc(h.company)}')">Cancel</button>` : ""}</td>
-        </tr>`).join("")}</tbody></table></div>`;
-  } else {
-    body = `<div class="card tablewrap"><table>
+  if (tab === "holdings") body = walletHoldings(r);
+  else if (tab === "market") body = walletListings(r);
+  else body = `<div class="card tablewrap"><table>
         <thead><tr><th>Date</th><th>Type</th><th class="num">Amount</th><th>Campaign</th><th>Note</th></tr></thead>
         <tbody>${r.history.map(t => `<tr>
           <td>${esc(t.date)}</td><td>${pill(t.type)}</td><td class="num">${money(t.amount)}</td>
           <td>${esc(t.campaignId)}</td><td class="small">${esc(t.note)}</td></tr>`).join("")}</tbody></table></div>`;
-  }
 
   app().innerHTML = `
     <div class="head">
-      <div><h1>My wallet</h1><p class="muted">${esc(r.type)} · FundBridge is a simulation: no real money moves.</p></div>
+      <div><h1>My portfolio</h1><p class="muted">${esc(r.type)} · FundBridge is a simulation: no real money moves.</p></div>
       <div class="row">
         <button onclick="depositDialog()">Add demo funds</button>
         <button onclick="doAction('walletReport', {})">Save wallet report</button>
       </div>
     </div>
-    <div class="three">
-      <div class="card"><p class="small muted">Available</p><p class="bignum">${money(r.available)}</p><p class="small muted">Ready to invest</p></div>
-      <div class="card"><p class="small muted">Held in escrow</p><p class="bignum">${money(r.held)}</p><p class="small muted">In live campaigns, refunded if they miss their minimum</p></div>
-      <div class="card"><p class="small muted">Invested</p><p class="bignum">${money(r.invested)}</p><p class="small muted">In funded campaigns</p></div>
+
+    <div class="kpis">
+      <div class="card"><p class="small muted">Available cash</p><p class="bignum">${money(r.available)}</p><p class="small muted">Ready to invest</p></div>
+      <div class="card"><p class="small muted">Portfolio value</p><p class="bignum">${money(r.currentValue)}</p><p class="small muted">${money(r.held)} of it held in escrow</p></div>
+      <div class="card"><p class="small muted">Put into startups</p><p class="bignum">${money(r.totalPutIn)}</p><p class="small muted">${money(r.cashReturned)} paid back so far</p></div>
+      <div class="card"><p class="small muted">Net gain or loss</p><p class="bignum">${gainText(r.netGain, r.netGainPercent)}</p>
+        <p class="small muted">Realised ${gainText(r.realisedGain)} · paper ${gainText(r.unrealisedGain)}</p></div>
     </div>
-    ${limit}
+
+    <div class="two" style="margin-top:16px">
+      <div class="card"><h3>By deal type</h3><p class="small muted" style="margin:2px 0 12px">Current value of what you hold</p>
+        ${breakdownBars(r.byType, typeLabel)}</div>
+      <div class="card"><h3>By sector</h3><p class="small muted" style="margin:2px 0 12px">Spreading across sectors lowers risk</p>
+        ${breakdownBars(r.bySector, x => x)}</div>
+    </div>
+    <div style="margin-top:16px">${limit}</div>
+
     <div class="tabs" style="margin-top:24px">
       <button class="${tab === "holdings" ? "on" : ""}" onclick="renderWallet('holdings')">Holdings</button>
+      <button class="${tab === "market" ? "on" : ""}" onclick="renderWallet('market')">My listings</button>
       <button class="${tab === "history" ? "on" : ""}" onclick="renderWallet('history')">History</button>
     </div>
     ${body}`;
+}
+
+/** One card per holding, showing the numbers that matter for its deal type. */
+function walletHoldings(r) {
+  if (r.holdings.length === 0) return `<div class="card"><p>No investments yet. Browse live campaigns to start.</p></div>`;
+  return `<div class="grid">${r.holdings.map(h => {
+    let detail = "";
+    if (h.type === "EQUITY") {
+      detail = `
+        <div class="metric"><span>You own</span><b>${Number(h.shares).toLocaleString("en-US")} shares · ${h.ownershipPercent.toFixed(4)}% of the company</b></div>
+        <div class="metric"><span>Price paid → now</span><b>${money(h.pricePaid)} → ${money(h.currentPrice)} per share</b></div>
+        ${h.listedShares > 0 ? `<div class="metric"><span>Listed for sale</span><b>${Number(h.listedShares).toLocaleString("en-US")} shares</b></div>` : ""}`;
+    } else if (h.type === "SAFE") {
+      detail = `
+        <div class="metric"><span>Valuation cap</span><b>${money0(h.safeCap)}</b></div>
+        <div class="metric"><span>Ownership if it converts at the cap</span><b>${h.ownershipAtCap.toFixed(4)}% of the company</b></div>
+        <p class="small muted">A SAFE becomes shares at the next funding round, at the cap or lower.</p>`;
+    } else {
+      detail = `
+        <div class="metric"><span>Your share of monthly revenue</span><b>${h.revenuePoolPercent.toFixed(3)}%</b></div>
+        <div class="metric"><span>Estimated payout at recent revenue</span><b>${money(h.estimatedMonthly)} / month</b></div>
+        <div class="metric"><span>Repaid so far</span><b>${money(h.cashReturned)} of ${money(h.repaymentCap)}</b></div>
+        <div class="progress"><div class="fill" style="width:${Math.min(100, h.repaidPercent)}%"></div></div>`;
+    }
+    const actions = (h.canCancel ? `<button class="small danger" onclick="cancelInvestment('${esc(h.id)}', '${esc(h.company)}')">Cancel</button>` : "")
+      + (h.canSell ? `<button class="small" onclick="renderCampaign('${esc(h.campaignId)}')">Sell on the market</button>` : "")
+      + (h.type === "EQUITY" && h.status === "ISSUED" && !h.canSell && h.unlockDate ? `<span class="small muted">Tradeable from ${esc(h.unlockDate)}</span>` : "");
+    return `<article class="card camp">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">${pill(h.status)} ${pill(typeLabel(h.type), "type")} ${h.origin === "SECONDARY" ? pill("BOUGHT ON MARKET", "SECONDARY") : ""}</div>
+        <span class="small muted">${esc(h.id)} · ${esc(h.date)}</span>
+      </div>
+      <h3><button class="link" style="font-size:18px" onclick="renderCampaign('${esc(h.campaignId)}')">${esc(h.company)}</button></h3>
+      <p class="small muted">${esc(h.sector)} · campaign ${esc(h.campaignStatus)}</p>
+      <div class="facts">
+        <div><b>${money0(h.cost)}</b>put in</div>
+        <div><b>${money0(h.currentValue)}</b>value now</div>
+        <div><b>${gainText(h.gain, h.gainPercent)}</b>gain / loss</div>
+      </div>
+      ${detail}
+      ${h.cashReturned > 0 && h.type !== "REVENUE_SHARE" ? `<div class="metric"><span>Paid out to you</span><b>${money(h.cashReturned)}</b></div>` : ""}
+      ${actions ? `<div class="row">${actions}</div>` : ""}
+    </article>`;
+  }).join("")}</div>`;
+}
+
+function walletListings(r) {
+  if (r.listings.length === 0) return `<div class="card"><p>You have not listed any shares. Open a funded equity company you hold to sell shares on the secondary market.</p></div>`;
+  return `<div class="card tablewrap"><table>
+    <thead><tr><th>Listing</th><th>Company</th><th>Status</th><th class="num">Shares left</th><th class="num">Price</th><th></th></tr></thead>
+    <tbody>${r.listings.map(l => `<tr><td>${esc(l.id)}<br><span class="small muted">${esc(l.date)}</span></td>
+      <td><button class="link" onclick="renderCampaign('${esc(l.campaignId)}')">${esc(l.company)}</button></td>
+      <td>${pill(l.status)}</td><td class="num">${l.remaining.toLocaleString("en-US")} of ${l.shares.toLocaleString("en-US")}</td>
+      <td class="num">${money(l.price)}</td>
+      <td>${l.status === "OPEN" ? `<button class="small" onclick="cancelListing('${esc(l.id)}', '')">Cancel</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 function cancelInvestment(investmentId, company) {

@@ -161,3 +161,22 @@ pre.cap { background: #f7f9fb; border: 1px solid var(--line); border-radius: 10p
   .kv { grid-template-columns: 1fr; }
   .sticky { position: static; }
 }
+
+/* ---------- Analytics (chunk 9-11) ---------- */
+.chart { width: 100%; max-width: 560px; height: auto; display: block; margin-top: 6px; }
+.kv .chart { max-width: 340px; }
+.card p, .card li, .card dd, .card h1, .card h3 { overflow-wrap: anywhere; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.gain { color: var(--accent); }
+.loss { color: var(--red); }
+.metric { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 6px; }
+.metric span { color: var(--muted); }
+.metric b { text-align: right; }
+.quote-card { background: #f7f9fb; border: 1px solid var(--line); border-radius: 10px; padding: 6px 14px; }
+.qrow { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.qrow:last-child { border-bottom: none; }
+.qrow span { color: var(--muted); }
+.pill.EXITED, .pill.SELL, .pill.EXIT, .pill.FILLED { background: var(--accent-soft); color: var(--accent); }
+.pill.SHUT_DOWN, .pill.WRITTEN_OFF { background: var(--red-soft); color: var(--red); }
+.pill.SOLD, .pill.CANCELLED, .pill.OPEN, .pill.SECONDARY, .pill.BUY { background: var(--blue-soft); color: var(--blue); }
+@media (max-width: 860px) { .kpis { grid-template-columns: 1fr 1fr; } }

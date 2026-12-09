@@ -18,6 +18,8 @@ public abstract class Campaign {
     public static final String FAILED = "FAILED";
     public static final String WITHDRAWN = "WITHDRAWN";
     public static final String REMOVED = "REMOVED";
+    public static final String EXITED = "EXITED";       // company acquired: every holder paid out
+    public static final String SHUT_DOWN = "SHUT_DOWN"; // company closed: holdings written off
 
     public static final String STAGE_PROTOTYPE = "PROTOTYPE";
     public static final String STAGE_REVENUE = "REVENUE";
@@ -90,6 +92,9 @@ public abstract class Campaign {
     private String deadline = "";
     private String noticeEndDate = "";   // used while CLOSING
     private double platformFee;
+    private String fundedDate = "";      // when it became FUNDED (secondary market lock-up starts here)
+    private double exitValuation;        // price the company was sold for (0 if shut down)
+    private String exitDate = "";
 
     // ----- Review -----
     private boolean[] checklist = new boolean[CHECKLIST_SIZE];
@@ -158,6 +163,12 @@ public abstract class Campaign {
 
     /** What one investment is worth to the investor, shown in the wallet. */
     public abstract String describeHolding(Investment inv);
+
+    /**
+     * What one ISSUED investment is paid when the company is sold for exitValuation
+     * (0 = the company shut down). Each deal type works this out differently.
+     */
+    public abstract double exitPayout(Investment inv, double exitValuation);
 
     /** Valuation or cap used for limits and the valuation multiple. Revenue share returns 0. */
     public abstract double getValuation();
@@ -364,6 +375,17 @@ public abstract class Campaign {
     public String getNoticeEndDate() { return noticeEndDate; }
     public void setNoticeEndDate(String s) { this.noticeEndDate = s; }
     public double getPlatformFee() { return platformFee; }
+    public String getFundedDate() { return fundedDate; }
+    public void setFundedDate(String s) { this.fundedDate = s; }
+    public double getExitValuation() { return exitValuation; }
+    public void setExitValuation(double d) { this.exitValuation = d; }
+    public String getExitDate() { return exitDate; }
+    public void setExitDate(String s) { this.exitDate = s; }
+
+    /** Fully funded: not even one minimum investment fits under the maximum any more. */
+    public boolean isFull() {
+        return getRemainingCapacity() < minInvestment;
+    }
     public void setPlatformFee(double d) { this.platformFee = Util.round2(d); }
 
     public boolean getChecklistItem(int i) { return checklist[i]; }
