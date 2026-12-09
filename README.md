@@ -39,13 +39,22 @@ Without a key (or without internet) every AI panel shows *"AI analysis is unavai
 | `lina` | `demo123` | Retail investor (income $60,000) |
 | `pro` | `demo123` | Professional investor (no investment limits) |
 
-Demo campaigns: **C001** Kopi Kita (FUNDED equity, with cap table), **C002** GreenCart (LIVE equity), **C003** MediMate (LIVE SAFE), **C004** SunRoof (LIVE revenue share), **C005** CoinTutor (PENDING, full of red flags for the admin review), **C006** a half-filled draft.
+Demo campaigns: **C001** Kopi Kita (FUNDED equity: cap table, founder updates, and shares trading on the secondary market), **C002** GreenCart (LIVE equity), **C003** MediMate (LIVE SAFE), **C004** SunRoof (LIVE revenue share), **C005** CoinTutor (PENDING, full of red flags for the admin review), **C006** a half-filled draft.
 
 ## What each role can do
 
-- **Investor:** browse live campaigns (search, sector filter), read the AI due diligence report and ask the AI questions, invest (Java calculates whole shares or SAFE scenarios; AI explains the deal), cancel while more than 2 days remain, wallet (available, held in escrow, invested, retail limit, holdings, history, demo deposits, wallet report), report a campaign.
-- **Founder:** browse campaigns read-only; My campaigns: 5-step listing application with errors shown above each field, AI Pitch Coach, submit with the founder declaration, launch once approved, close early, withdraw, record monthly revenue for revenue share campaigns.
-- **Admin:** review queue with automatic flags, past rejections, AI Review Assistant and the 7-item checklist (Approve locked until all are ticked), reject with reason, pause / resume / remove campaigns, verification badges, suspend users, investor reports, advance the platform date to process deadlines, platform report.
+- **Investor:** browse live campaigns (search, sector filter) with the **AI Copilot** (compares every campaign and your portfolio), read the AI due diligence report and ask the AI questions, invest (Java calculates whole shares or SAFE scenarios; AI explains the deal), cancel while more than 2 days remain, **buy and sell shares on the secondary market**, report a campaign.
+- **Analytical portfolio (wallet):** available cash, portfolio value, money put in and paid back, net gain or loss (realised and on paper), breakdowns by deal type and sector, retail limit, news from your companies, and one card per holding: equity shows shares owned, **% of the company**, price paid vs now; SAFE shows the cap and **% owned if it converts at the cap**; revenue share shows **your % of monthly revenue**, estimated monthly payout, and repaid so far vs the cap.
+- **Founder:** browse campaigns read-only; My campaigns: 5-step listing application with errors shown above each field, AI Pitch Coach, submit with the founder declaration, launch once approved, close early, withdraw, **post investor updates (with an AI draft)**, record monthly revenue for revenue share campaigns.
+- **Admin:** review queue with automatic flags, past rejections, AI Review Assistant and the 7-item checklist (Approve locked until all are ticked), reject with reason, pause / resume / remove campaigns (including during an early close), **record an exit** (company sold or shut down: every holder is paid by deal type), verification badges, suspend users, investor reports, advance the platform date to process deadlines, platform report.
+
+### Secondary market rules
+
+Modelled on Seedrs and StartEngine Secondary: only **equity** shares of **FUNDED** campaigns can be resold, after a **30-day lock-up**; prices must be between 10% and 10x of the campaign's share price; buyers pass the same checks as a normal investment (retail limit, wallet balance, founders cannot buy their own company). Resales move shares between investors and never change what the campaign raised.
+
+### Exits
+
+When the admin records that a funded company was sold for a valuation, Java pays every holder through the deal type's own `exitPayout` method: equity by shares owned (valuation / total shares), SAFE the larger of their money back or their value at the cap, revenue share whatever is still owed. If the company shut down, holdings are written off.
 
 ## How it is built
 
@@ -56,12 +65,13 @@ Traced example: **Invest button** → `app.js` sends `/api/invest` → `Server.h
 | Area | Classes |
 |---|---|
 | Users (inheritance) | `User` (abstract) → `Founder`, `Admin`, `Investor` (abstract) → `RetailInvestor`, `ProfessionalInvestor` |
-| Campaigns (polymorphism) | `Campaign` (abstract) → `EquityCampaign`, `SAFECampaign`, `RevenueShareCampaign`, each overriding `calculateUnits`, `calculateCost`, `describeTerms`, `describeHolding` |
-| Records | `Investment`, `Agreement`, `Wallet`, `Transaction`, `Rejection`, `CampaignReport` |
-| Managers | `UserManager`, `CampaignManager`, `InvestmentManager`, `WalletManager` (plain arrays with an `int` counter, no Collections) |
+| Campaigns (polymorphism) | `Campaign` (abstract) → `EquityCampaign`, `SAFECampaign`, `RevenueShareCampaign`, each overriding `calculateUnits`, `calculateCost`, `describeTerms`, `describeHolding`, `exitPayout` |
+| Records | `Investment`, `Agreement`, `Wallet`, `Transaction`, `Rejection`, `CampaignReport`, `Update`, `Listing`, `Trade` |
+| Managers | `UserManager`, `CampaignManager`, `InvestmentManager`, `WalletManager`, `MarketManager` (plain arrays with an `int` counter, no Collections) |
+| Analytics | `Portfolio` (portfolio totals and breakdowns), `HoldingStats` (one holding's numbers) |
 | Rules | `ListingValidator` (form checks, consistency flags, red-flag phrases), `PlatformClock`, `LegalTexts` |
 | Files | `FileManager` (all `.txt` files), `ReportGenerator` (`reports/`), `DemoData` |
-| AI | `AIHelper` (the only class that calls the API), `AIFeatures` (Pitch Coach, Review Assistant, Due Diligence, Explain This Deal, Ask the AI), `AIResult`, `AITest` (test program) |
+| AI | `AIHelper` (the only class that calls the API), `AIFeatures` (Pitch Coach, Review Assistant, Due Diligence, Explain This Deal, Ask the AI, Investor update draft, Copilot), `AIResult`, `AITest` (test program) |
 | Web | `Server`, `ApiHandler`, `Json`, `Params`, `FieldErrors`; `web/index.html`, `web/style.css`, `web/app.js` |
 | Custom exceptions | `InvalidInputException`, `AuthenticationException`, `InvestmentLimitException`, `CampaignStateException`, `InsufficientFundsException`, `AIServiceException` |
 
@@ -71,7 +81,7 @@ Every error dialog on the page names the exception that was caught (e.g. `Invest
 
 One record per line, fields separated by `|`, lists inside a field use `;` and `~`, empty fields are saved as `-`. Typed text has `|`, `;`, `~` and new lines removed before saving.
 
-`users.txt` · `agreements.txt` · `campaigns.txt` · `investments.txt` · `wallets.txt` · `transactions.txt` · `rejections.txt` · `flags.txt` (investor reports) · `system.txt` (platform date). AI replies are logged to `ai_log.txt`; due diligence reports are cached in `ai/`. Reports are written to `reports/`.
+`users.txt` · `agreements.txt` · `campaigns.txt` · `investments.txt` · `wallets.txt` · `transactions.txt` · `rejections.txt` · `flags.txt` (investor reports) · `updates.txt` (founder updates) · `listings.txt` and `trades.txt` (secondary market) · `system.txt` (platform date). Older data files without the newer fields still load. AI replies are logged to `ai_log.txt`; due diligence reports are cached in `ai/`. Reports are written to `reports/`.
 
 ### Test the AI
 

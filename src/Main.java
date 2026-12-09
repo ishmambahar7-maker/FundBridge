@@ -24,7 +24,9 @@ public class Main {
         try {
             if (files.isFirstRun()) {
                 System.out.println("First run: creating demo data...");
-                new DemoData(users, wallets, campaigns, investments).create();
+                DemoData demo = new DemoData(users, wallets, campaigns, investments);
+                demo.setMarketManager(market);
+                demo.create();
             } else {
                 files.loadAll();
                 System.out.println("Loaded " + users.getUserCount() + " users, " + campaigns.getCampaignCount()

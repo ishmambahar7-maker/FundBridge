@@ -180,3 +180,7 @@ pre.cap { background: #f7f9fb; border: 1px solid var(--line); border-radius: 10p
 .pill.SHUT_DOWN, .pill.WRITTEN_OFF { background: var(--red-soft); color: var(--red); }
 .pill.SOLD, .pill.CANCELLED, .pill.OPEN, .pill.SECONDARY, .pill.BUY { background: var(--blue-soft); color: var(--blue); }
 @media (max-width: 860px) { .kpis { grid-template-columns: 1fr 1fr; } }
+
+.update { border-top: 1px solid var(--line); padding-top: 10px; }
+.update:first-child { border-top: none; padding-top: 0; }
+.update h4 { margin: 4px 0; font-size: 15px; }

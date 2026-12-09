@@ -495,6 +495,7 @@ async function renderCampaign(id) {
     <div class="split">
       <div class="stack">
         <div class="card">${applicationView(c)}</div>
+        ${r.updates && r.updates.length > 0 ? `<div class="card"><h3>Updates from the founder</h3><div class="stack" style="margin-top:10px">${updatesHtml(r.updates, false)}</div></div>` : ""}
         ${trackRecordHtml(r.trackRecord, c)}
         <div id="market-box"></div>
       </div>
@@ -559,6 +560,9 @@ function founderActions(card) {
     html += `<button class="danger small" onclick="withdrawCampaign('${id}')">Withdraw</button>`;
   }
   if (card.status !== "DRAFT") html += `<button class="small" onclick="renderCampaign('${id}')">View page</button>`;
+  if (["LIVE", "CLOSING", "PAUSED", "FUNDED", "EXITED"].indexOf(card.status) >= 0) {
+    html += `<button class="small" onclick="updateDialog('${id}', '${esc(card.company)}')">Post update</button>`;
+  }
   if (card.status === "FUNDED" && card.type === "REVENUE_SHARE") html += `<button class="small" onclick="payMonthDialog('${id}')">Record monthly revenue</button>`;
   html += `</div>`;
   return html;
@@ -1189,6 +1193,7 @@ async function renderBrowse() {
       <select id="s-sector" style="max-width:220px">${sectors}</select>
       <button type="submit" class="primary">Search</button>
     </form>
+    ${isInvestor ? copilotPanel() : ""}
     <div id="results"><p class="muted">Loading...</p></div>`;
   $("search-form").onsubmit = () => {
     browse.search = $("s-text").value;
@@ -1197,6 +1202,7 @@ async function renderBrowse() {
     return false;
   };
   $("s-sector").onchange = () => { browse.sector = $("s-sector").value; loadListings(); };
+  if ($("cp-form")) $("cp-form").onsubmit = () => { askCopilot(); return false; };
   loadListings();
 }
 
@@ -1436,7 +1442,9 @@ function renderMarket(card, m) {
   } else {
     status = `<div class="notice blue small">Trading is open. Prices between ${money(m.minPrice)} and ${money(m.maxPrice)} per share.</div>`;
   }
-  const chart = m.trades.length > 0 ? lineChart(m.trades, m.campaignPrice) : `<p class="small muted">No trades yet. The campaign price was ${money(m.campaignPrice)} per share.</p>`;
+  // the line starts at the campaign price on the funding date, then follows each trade
+  const points = [{ date: card.fundedDate || "funding", price: m.campaignPrice, shares: 0 }].concat(m.trades);
+  const chart = m.trades.length > 0 ? lineChart(points, m.campaignPrice) : `<p class="small muted">No trades yet. The campaign price was ${money(m.campaignPrice)} per share.</p>`;
   const rows = m.listings.length === 0 ? `<p class="small muted">No shares are for sale right now.</p>` : `
     <div class="tablewrap"><table class="small"><thead><tr><th>Listed</th><th class="num">Shares</th><th class="num">Price</th><th class="num">Total</th><th></th></tr></thead>
     <tbody>${m.listings.map(l => `<tr><td>${esc(l.date)}${l.mine ? " · yours" : ""}</td><td class="num">${l.remaining.toLocaleString("en-US")}</td>
@@ -1580,6 +1588,7 @@ async function renderWallet(tab) {
         ${breakdownBars(r.bySector, x => x)}</div>
     </div>
     <div style="margin-top:16px">${limit}</div>
+    ${r.news && r.news.length > 0 ? `<div class="card" style="margin-top:16px"><h3>News from your companies</h3><div class="stack" style="margin-top:10px">${updatesHtml(r.news, true)}</div></div>` : ""}
 
     <div class="tabs" style="margin-top:24px">
       <button class="${tab === "holdings" ? "on" : ""}" onclick="renderWallet('holdings')">Holdings</button>
@@ -1661,5 +1670,85 @@ function depositDialog() {
   };
 }
 
+
+// =====================================================================
+//  Investor updates (founder news) and the AI Copilot
+// =====================================================================
+
+function updatesHtml(list, showCompany) {
+  if (!list || list.length === 0) return "";
+  return list.map(u => `<div class="update">
+      <div class="row small muted" style="justify-content:space-between">
+        <span>${showCompany ? `<button class="link" onclick="renderCampaign('${esc(u.campaignId)}')">${esc(u.company)}</button> · ` : ""}${esc(u.date)}</span>
+      </div>
+      <h4>${esc(u.title)}</h4>
+      <p class="small">${esc(u.body)}</p>
+    </div>`).join("");
+}
+
+function updateDialog(id, company) {
+  openModal(`
+    <h2>Post an update: ${esc(company)}</h2>
+    <p class="muted small">Tell your investors what happened. Write rough notes and let the AI draft it, then edit before posting.</p>
+    <label for="up-notes">Your notes</label>
+    <textarea id="up-notes" placeholder="e.g. opened 2 new kiosks, hired a barista trainer, sales up but rent went up too"></textarea>
+    <button class="ai" id="up-draft" style="margin-top:8px">Draft with AI</button>
+    <div id="up-ai"></div>
+    <label for="up-title">Title</label><input id="up-title" maxlength="80">
+    <label for="up-body">Update</label><textarea id="up-body" style="min-height:140px"></textarea>
+    <div id="up-error"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" id="up-go">Post update</button></div>`);
+  $("up-draft").onclick = async () => {
+    $("up-ai").innerHTML = `<p class="small muted" style="margin-top:8px"><span class="spin"></span>Drafting...</p>`;
+    const r = await api("draftUpdate", { id, notes: $("up-notes").value });
+    if (!r.ok) { $("up-ai").innerHTML = inlineError(r); return; }
+    $("up-title").value = r.title;
+    $("up-body").value = r.body;
+    $("up-ai").innerHTML = `<p class="small muted" style="margin-top:8px">Drafted by AI from your notes. Check every fact before posting.</p>`;
+  };
+  $("up-go").onclick = async () => {
+    const r = await api("postUpdate", { id, title: $("up-title").value, body: $("up-body").value });
+    if (!r.ok) { $("up-error").innerHTML = inlineError(r); return; }
+    closeModal(); toast(r.message); renderFounder();
+  };
+}
+
+/** Copilot panel on the investor's Browse page: questions across every campaign and your portfolio. */
+function copilotPanel() {
+  return `<div class="aibox" style="margin-bottom:20px">
+    <div class="row" style="justify-content:space-between"><h3>FundBridge Copilot (AI)</h3>
+      <span class="small muted">Compares every campaign and your portfolio · numbers calculated by FundBridge</span></div>
+    <div id="cp-log" class="stack" style="margin-top:10px"></div>
+    <form class="row" id="cp-form" style="margin-top:10px" onsubmit="return false">
+      <label for="cp-q" class="hidden">Ask the Copilot</label>
+      <input id="cp-q" maxlength="300" style="flex:1" placeholder="e.g. Which live campaigns have the lowest valuation multiple? How diversified is my portfolio?">
+      <button type="submit" class="ai">Ask Copilot</button>
+    </form>
+    <div class="row small" style="margin-top:8px">
+      <button type="button" class="link" onclick="askCopilot('Compare the live campaigns by risk and valuation multiple.')">Compare live campaigns</button>
+      <button type="button" class="link" onclick="askCopilot('How diversified is my portfolio, and what am I most exposed to?')">Check my portfolio</button>
+      <button type="button" class="link" onclick="askCopilot('Which shares can I buy on the secondary market right now?')">Secondary market</button>
+    </div>
+  </div>`;
+}
+
+/** Turns [C002] in the AI's answer into links that open the campaign. */
+function linkCampaignIds(text) {
+  return esc(text).replace(/\[(C\d{3})\]/g, (m, id) => `<button class="link" onclick="renderCampaign('${id}')">[${id}]</button>`);
+}
+
+async function askCopilot(question) {
+  const q = (question || $("cp-q").value).trim();
+  if (!q) return;
+  $("cp-q").value = "";
+  const n = document.querySelectorAll("#cp-log .q").length;
+  const boxId = "cp-answer-" + n;
+  $("cp-log").insertAdjacentHTML("beforeend", `<div class="q"><p class="small"><b>You:</b> ${esc(q)}</p><div id="${boxId}" class="small" style="margin-top:4px"><span class="spin"></span>Thinking...</div></div>`);
+  const r = await api("copilot", { question: q });
+  if (!$(boxId)) return;
+  $(boxId).innerHTML = r.ok
+    ? `<p class="raw">${linkCampaignIds(r.raw)}</p><p class="disclaimer">${esc(r.disclaimer)}</p>`
+    : `<span class="exception-name">${esc(r.exception)} caught</span> ${esc(r.error)}`;
+}
 
 start();

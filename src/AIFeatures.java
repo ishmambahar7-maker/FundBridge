@@ -182,6 +182,62 @@ public class AIFeatures {
     }
 
     // =====================================================================
+    //  6. Investor update draft (founder, after launch)
+    // =====================================================================
+
+    /**
+     * Turns the founder's rough notes into a short investor update. The AI only writes;
+     * the platform's numbers (raised, investors, revenue) are given to it by Java.
+     * Returns {title, body}.
+     */
+    public static String[] draftUpdate(String username, Campaign c, String notes) throws AIServiceException, InvalidInputException {
+        notes = Util.clean(notes);
+        if (notes.length() < 10) throw new InvalidInputException("Write a few notes first (at least 10 characters): what happened this month?");
+        String prompt = "You help a startup founder write a short, honest update to the people who invested in their company.\n"
+                + "Company: " + c.getCompany() + " (" + c.getSector() + "). Campaign status: " + c.getStatus() + ".\n"
+                + "Platform numbers: raised " + Util.money(c.getRaised()) + " from " + c.getInvestorCount() + " investors"
+                + (c.getStage().equals(Campaign.STAGE_REVENUE) ? ", recent average revenue " + Util.money(c.getAverageRevenue()) + " a month" : "") + ".\n"
+                + "Founder's notes: " + notes + "\n\n"
+                + "Write the update in a friendly, factual tone, 80 to 150 words, in one paragraph. Use only facts from the notes and "
+                + "the platform numbers; never invent numbers, customers or promises of returns. Mention one risk or challenge honestly if the notes give one.\n"
+                + "Reply in exactly this format:\nTITLE: (a title of at most 60 characters)\nBODY: (the update)";
+        String reply = AIHelper.ask(prompt);
+        AIHelper.log(username, "UPDATE_DRAFT", c.getId(), reply);
+        String title = findValue(reply, "TITLE:");
+        int at = reply.indexOf("BODY:");
+        String body = at >= 0 ? reply.substring(at + 5).trim() : reply.trim();
+        if (title.isEmpty()) title = c.getCompany() + " update";
+        if (title.length() > CampaignManager.UPDATE_TITLE_MAX) title = title.substring(0, CampaignManager.UPDATE_TITLE_MAX);
+        return new String[]{Util.clean(title), Util.clean(body)};
+    }
+
+    // =====================================================================
+    //  7. AI Copilot (investor, browse page): questions across all campaigns
+    // =====================================================================
+
+    /**
+     * Answers questions that compare several campaigns or relate them to the investor's own
+     * portfolio ("health startups with a minimum under $100, which has the lowest valuation
+     * multiple?"). Java builds the whole fact sheet; the AI only reads and explains it.
+     */
+    public static AIResult copilot(String username, String question, String factSheet)
+            throws AIServiceException, InvalidInputException {
+        question = Util.clean(question);
+        if (question.length() < 5) throw new InvalidInputException("Type a question of at least 5 characters.");
+        if (question.length() > 300) throw new InvalidInputException("Keep the question under 300 characters.");
+        String prompt = "You are FundBridge Copilot. You help a beginner investor explore startup crowdfunding campaigns and "
+                + "understand their own portfolio. Use ONLY the facts below; every number was calculated by the platform, "
+                + "so never calculate or invent new numbers. Always refer to a campaign by its ID in square brackets, like [C002], "
+                + "so the investor can click it. You may compare, filter and explain trade-offs, but never tell the investor "
+                + "to invest or not, and never promise returns. If the facts do not answer the question, say so. "
+                + "Answer in at most 150 words.\n\n"
+                + factSheet + "\n\nQuestion: " + question;
+        String reply = AIHelper.ask(prompt);
+        AIHelper.log(username, "COPILOT question=\"" + question + "\"", "-", reply);
+        return new AIResult("COPILOT", "Answer", new String[0], new String[0][0], reply);
+    }
+
+    // =====================================================================
     //  Shared helpers
     // =====================================================================
 

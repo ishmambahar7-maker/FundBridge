@@ -87,6 +87,10 @@ public class FileManager {
             out.close();
         }
 
+        out = open("updates.txt");
+        for (int i = 0; i < campaigns.getUpdateCount(); i++) out.println(campaigns.getUpdate(i).toFileLine());
+        out.close();
+
         out = open("system.txt");
         out.println("today=" + PlatformClock.todayText());
         out.close();
@@ -249,6 +253,16 @@ public class FileManager {
                 campaigns.addReport(new CampaignReport(f[0], f[1], f[2], f[3], f[4].equals("true")));
             } catch (Exception e) {
                 skip("flags.txt", i, e);
+            }
+        }
+
+        lines = readLines("updates.txt");
+        for (int i = 0; i < lines.length; i++) {
+            try {
+                String[] f = lines[i].split("\\|");
+                campaigns.addUpdate(new Update(f[0], f[1], f[2], f[3], f[4], f[5]));
+            } catch (Exception e) {
+                skip("updates.txt", i, e);
             }
         }
 

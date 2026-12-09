@@ -17,18 +17,26 @@ public class DemoData {
     private WalletManager wallets;
     private CampaignManager campaigns;
     private InvestmentManager investments;
+    private MarketManager market;
 
     public DemoData(UserManager users, WalletManager wallets, CampaignManager campaigns, InvestmentManager investments) {
         this.users = users;
         this.wallets = wallets;
         this.campaigns = campaigns;
         this.investments = investments;
+        this.market = new MarketManager(campaigns, users, wallets, investments);
+    }
+
+    /** Use the program's own market (so the demo listings are saved with the rest). */
+    public void setMarketManager(MarketManager market) {
+        this.market = market;
     }
 
     public void create() throws Exception {
-        // Start 10 days in the past so one campaign can finish before "today"
+        // Start 45 days in the past so Kopi Kita can be funded, pass its 30-day lock-up
+        // and be traded on the secondary market before "today"
         java.time.LocalDate realToday = PlatformClock.today();
-        PlatformClock.setToday(realToday.minusDays(10));
+        PlatformClock.setToday(realToday.minusDays(45));
 
         users.ensureAdmin();
         users.register("FOUNDER", "aisha", PASSWORD, "Aisha Rahman", "", "", true);
@@ -62,8 +70,25 @@ public class DemoData {
         investments.invest("lina", funded, "2500", true);
         investments.invest("ishmam", funded, "600", true);
 
-        PlatformClock.setToday(realToday);
+        PlatformClock.setToday(realToday.minusDays(37));
         campaigns.processDates();   // C001 reaches its deadline and becomes FUNDED
+
+        campaigns.postUpdate("dev", funded, "Thank you, we are funded!",
+                "We raised $21,100 from 3 investors, above our $20,000 minimum. The money is going into kiosks at three new LRT stations, "
+                + "starting with KL Sentral next month. The espresso machines are ordered. Our biggest challenge is the rail operator's "
+                + "approval timeline, which we will report on in our next update.");
+
+        PlatformClock.setToday(realToday.minusDays(6));
+        campaigns.postUpdate("dev", funded, "Two new kiosks open",
+                "KL Sentral and Masjid Jamek kiosks are now open, and daily orders across all kiosks are up compared to last month. "
+                + "Rent at the new stations is higher than we planned, so we are testing a smaller menu to keep costs down.");
+
+        // Secondary market: Priya sells some Kopi Kita shares, Ishmam buys a few (lock-up is over)
+        Listing sale = market.list("pro", funded, "3000", "1.15");
+        market.buy("ishmam", sale.getId(), "400");
+        market.list("lina", funded, "800", "1.25");
+
+        PlatformClock.setToday(realToday);
 
         // ---- C002: LIVE equity, revenue stage, already past its minimum target ----
         String green = application("aisha", "GreenCart Ltd", "UK20240117", "United Kingdom", "2024-01-17",

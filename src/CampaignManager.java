@@ -21,6 +21,10 @@ public class CampaignManager {
     private CampaignReport[] reports = new CampaignReport[50];
     private int reportCount = 0;
 
+    private Update[] updates = new Update[50];
+    private int updateCount = 0;
+    private int nextUpdateNumber = 1;
+
     private UserManager users;
     private InvestmentManager investments;   // set after both managers exist
 
@@ -406,6 +410,70 @@ public class CampaignManager {
         addReport(new CampaignReport(campaignId, investorUsername, PlatformClock.todayText(), reason + " - " + note, invested));
         c.setReportCount(c.getReportCount() + 1);
     }
+
+    // =====================================================================
+    //  Investor updates (founder news after launch)
+    // =====================================================================
+
+    public static final int UPDATE_TITLE_MAX = 80;
+    public static final int UPDATE_BODY_MIN = 30;
+    public static final int UPDATE_BODY_MAX = 1500;
+
+    /** A founder posts news to investors on a campaign that has launched. */
+    public Update postUpdate(String founderUsername, String campaignId, String title, String body)
+            throws CampaignStateException, InvalidInputException {
+        Campaign c = findOwned(founderUsername, campaignId);
+        String s = c.getStatus();
+        if (s.equals(Campaign.DRAFT) || s.equals(Campaign.PENDING) || s.equals(Campaign.APPROVED)) {
+            throw new CampaignStateException("Updates can be posted once the campaign has launched (this one is " + s + ").");
+        }
+        title = Util.clean(title);
+        body = Util.clean(body);
+        if (title.length() < 5 || title.length() > UPDATE_TITLE_MAX) {
+            throw new InvalidInputException("Title must be 5 to " + UPDATE_TITLE_MAX + " characters.");
+        }
+        if (body.length() < UPDATE_BODY_MIN || body.length() > UPDATE_BODY_MAX) {
+            throw new InvalidInputException("The update must be " + UPDATE_BODY_MIN + " to " + UPDATE_BODY_MAX
+                    + " characters (now " + body.length() + ").");
+        }
+        Update u = new Update(Util.nextId("U", nextUpdateNumber), c.getId(), founderUsername, PlatformClock.todayText(), title, body);
+        addUpdate(u);
+        return u;
+    }
+
+    /** Updates for one campaign, newest first. */
+    public Update[] getUpdates(String campaignId) {
+        Update[] result = new Update[updateCount];
+        int n = 0;
+        for (int i = updateCount - 1; i >= 0; i--) {
+            if (updates[i].getCampaignId().equals(campaignId)) {
+                result[n] = updates[i];
+                n++;
+            }
+        }
+        Update[] exact = new Update[n];
+        for (int i = 0; i < n; i++) exact[i] = result[i];
+        return exact;
+    }
+
+    public void addUpdate(Update u) {
+        if (updateCount == updates.length) {
+            Update[] bigger = new Update[updates.length * 2];
+            for (int i = 0; i < updateCount; i++) bigger[i] = updates[i];
+            updates = bigger;
+        }
+        updates[updateCount] = u;
+        updateCount++;
+        try {
+            int number = Integer.parseInt(u.getId().substring(1));
+            if (number >= nextUpdateNumber) nextUpdateNumber = number + 1;
+        } catch (NumberFormatException e) {
+            // ids that are not U + number do not affect the counter
+        }
+    }
+
+    public int getUpdateCount() { return updateCount; }
+    public Update getUpdate(int i) { return updates[i]; }
 
     // =====================================================================
     //  Finding campaigns

@@ -120,6 +120,10 @@ public class ApiHandler {
             campaigns.withdraw(founder(me).getUsername(), p.get("id"));
             return saved(new Json().add("ok", true).add("message", "Campaign withdrawn. Every investor has been refunded."));
         }
+        if (name.equals("postUpdate")) {
+            Update u = campaigns.postUpdate(founder(me).getUsername(), p.get("id"), p.get("title"), p.get("body"));
+            return saved(new Json().add("ok", true).add("message", "Update posted. Investors will see it on the campaign page and in their wallet."));
+        }
         if (name.equals("payMonth")) {
             Campaign c = campaigns.findOwned(founder(me).getUsername(), p.get("id"));
             String msg = investments.payMonth(c.getId(), p.get("revenue"));
@@ -416,6 +420,7 @@ public class ApiHandler {
                 .addRaw("byType", Json.array(types)).addRaw("bySector", Json.array(sectors))
                 .addRaw("holdings", Json.array(h))
                 .addRaw("listings", Json.array(ls))
+                .addRaw("news", updatesJson(newsFor(u), 6))
                 .addRaw("history", Json.array(t));
         if (inv instanceof RetailInvestor) {
             j.add("yearlyLimit", inv.getYearlyLimit()).add("usedThisYear", investments.investedLast12Months(u));
@@ -483,6 +488,7 @@ public class ApiHandler {
              .add("myInvestment", investmentsTotalIn(me.getUsername(), c.getId()));
         }
         j.addRaw("trackRecord", trackRecordJson(c));
+        j.addRaw("updates", updatesJson(campaigns.getUpdates(c.getId()), 20));
         if (c instanceof EquityCampaign) j.addRaw("market", marketJson((EquityCampaign) c, me));
         return j.toString();
     }
@@ -492,6 +498,94 @@ public class ApiHandler {
         String[] items = new String[rows.length];
         for (int i = 0; i < rows.length; i++) items[i] = Json.stringArray(rows[i]);
         return Json.array(items);
+    }
+
+    /** Founder updates, newest first, at most max of them. */
+    private String updatesJson(Update[] list, int max) {
+        int n = Math.min(max, list.length);
+        String[] items = new String[n];
+        for (int i = 0; i < n; i++) {
+            Campaign c = campaigns.find(list[i].getCampaignId());
+            items[i] = new Json().add("id", list[i].getId()).add("campaignId", list[i].getCampaignId())
+                    .add("company", c == null ? "" : c.getCompany()).add("date", list[i].getDate())
+                    .add("title", list[i].getTitle()).add("body", list[i].getBody()).toString();
+        }
+        return Json.array(items);
+    }
+
+    /** Updates from every company this investor holds, newest first (wallet news feed). */
+    private Update[] newsFor(String username) {
+        Investment[] mine = investments.getHoldings(username);
+        Update[] all = new Update[campaigns.getUpdateCount()];
+        int n = 0;
+        for (int i = campaigns.getUpdateCount() - 1; i >= 0; i--) {
+            Update u = campaigns.getUpdate(i);
+            boolean holds = false;
+            for (int k = 0; k < mine.length; k++) {
+                String st = mine[k].getStatus();
+                boolean counts = !st.equals(Investment.CANCELLED) && !st.equals(Investment.REFUNDED);
+                if (counts && mine[k].getCampaignId().equals(u.getCampaignId())) holds = true;
+            }
+            if (holds) {
+                all[n] = u;
+                n++;
+            }
+        }
+        Update[] exact = new Update[n];
+        for (int i = 0; i < n; i++) exact[i] = all[i];
+        return exact;
+    }
+
+    /**
+     * The Copilot's fact sheet: every listed campaign and tradeable company with Java-calculated
+     * numbers, plus this investor's cash, limit and holdings.
+     */
+    private String copilotFacts(Investor inv) {
+        String u = inv.getUsername();
+        String text = "Today is " + PlatformClock.todayText() + ".\nCAMPAIGNS OPEN FOR INVESTMENT:\n";
+        Campaign[] listed = campaigns.searchListed("", "");
+        if (listed.length == 0) text += "(none)\n";
+        for (int i = 0; i < listed.length; i++) {
+            Campaign c = listed[i];
+            String risk = AIFeatures.getCachedRisk(c);
+            text += "[" + c.getId() + "] " + c.getCompany() + " | " + c.getSector() + " | stage " + c.getStage()
+                    + " | " + c.describeTerms() + " | minimum investment " + Util.money(c.getMinInvestment())
+                    + " | raised " + Util.money(c.getRaised()) + String.format(" (%.0f%% of the %s minimum target)", c.getPercentOfMinimum(), Util.money(c.getMinTarget()))
+                    + " | maximum " + Util.money(c.getMaximum()) + (c.isFull() ? " (FULL)" : "")
+                    + " | " + c.getDaysLeft(PlatformClock.today()) + " days left | valuation multiple " + c.getValuationMultipleText()
+                    + " | " + c.getInvestorCount() + " investors | AI risk rating: " + (risk.isEmpty() ? "not analysed yet" : risk)
+                    + " | tagline: " + c.getTagline() + "\n";
+        }
+        text += "FUNDED EQUITY COMPANIES ON THE SECONDARY MARKET:\n";
+        int traded = 0;
+        for (int i = 0; i < campaigns.getCampaignCount(); i++) {
+            Campaign c = campaigns.getCampaign(i);
+            if (!(c instanceof EquityCampaign) || !c.getStatus().equals(Campaign.FUNDED)) continue;
+            EquityCampaign eq = (EquityCampaign) c;
+            Listing[] open = market.getOpenListings(c.getId());
+            int forSale = 0;
+            for (int k = 0; k < open.length; k++) forSale += open[k].getRemaining();
+            text += "[" + c.getId() + "] " + c.getCompany() + " | campaign price " + Util.money(eq.getPricePerShare())
+                    + " | last trade price " + Util.money(market.getLastPrice(eq))
+                    + " | " + (market.isTradeable(c) ? forSale + " shares for sale" : "locked until " + market.getUnlockDate(c)) + "\n";
+            traded++;
+        }
+        if (traded == 0) text += "(none)\n";
+
+        Portfolio pf = new Portfolio(u, campaigns, investments, market);
+        text += "THIS INVESTOR: " + inv.getTypeLabel() + " | available cash " + Util.money(wallets.getAvailable(u));
+        if (inv instanceof RetailInvestor) {
+            text += " | retail limit left this year " + Util.money(Math.max(0, inv.getYearlyLimit() - investments.investedLast12Months(u)));
+        }
+        text += " | portfolio value " + Util.money(pf.getCurrentValue()) + " | net gain " + Util.money(pf.getNetGain()) + "\nHOLDINGS:\n";
+        for (int i = 0; i < pf.getCount(); i++) {
+            HoldingStats h = pf.getHolding(i);
+            text += "[" + h.campaign.getId() + "] " + h.campaign.getCompany() + " | " + h.campaign.getType() + " | " + h.investment.getStatus()
+                    + " | put in " + Util.money(h.cost) + " | value now " + Util.money(h.currentValue) + " | gain " + Util.money(h.gain)
+                    + (h.campaign instanceof EquityCampaign ? String.format(" | owns %.4f%% of the company", h.ownershipPercent) : "") + "\n";
+        }
+        if (pf.getCount() == 0) text += "(no holdings yet)\n";
+        return text;
     }
 
     /** The founder's other public campaigns and how they ended. */
@@ -603,11 +697,32 @@ public class ApiHandler {
 
     private boolean isAICall(String name) {
         return name.equals("pitchCoach") || name.equals("reviewAssistant") || name.equals("dueDiligence")
-                || name.equals("explainDeal") || name.equals("askAI");
+                || name.equals("explainDeal") || name.equals("askAI") || name.equals("draftUpdate") || name.equals("copilot");
     }
 
     private String handleAI(String name, Params p, String token) throws AIServiceException, AuthenticationException,
             CampaignStateException, InvalidInputException, InvestmentLimitException {
+        if (name.equals("copilot")) {
+            User u;
+            String facts;
+            synchronized (lock) {
+                u = currentUser(token);
+                facts = copilotFacts(investor(u));
+            }
+            AIResult r = AIFeatures.copilot(u.getUsername(), p.get("question"), facts);
+            return new Json().add("ok", true).add("raw", r.getRaw()).add("disclaimer", LegalTexts.AI_DISCLAIMER).toString();
+        }
+        if (name.equals("draftUpdate")) {
+            User u;
+            Campaign owned;
+            synchronized (lock) {
+                u = currentUser(token);
+                owned = campaigns.findOwned(founder(u).getUsername(), p.get("id"));
+            }
+            String[] draft = AIFeatures.draftUpdate(u.getUsername(), owned, p.get("notes"));
+            return new Json().add("ok", true).add("title", draft[0]).add("body", draft[1])
+                    .add("disclaimer", LegalTexts.AI_DISCLAIMER).toString();
+        }
         User me;
         Campaign c;
         String numbers = "";
