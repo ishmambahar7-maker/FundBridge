@@ -184,3 +184,10 @@ pre.cap { background: #f7f9fb; border: 1px solid var(--line); border-radius: 10p
 .update { border-top: 1px solid var(--line); padding-top: 10px; }
 .update:first-child { border-top: none; padding-top: 0; }
 .update h4 { margin: 4px 0; font-size: 15px; }
+
+.safe-box { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+.safe-box th { font-size: 11px; text-transform: none; letter-spacing: 0; vertical-align: bottom; padding: 6px 6px; }
+.safe-box td { padding: 8px 6px; white-space: nowrap; }
+.safe-box th:first-child, .safe-box td:first-child { white-space: normal; min-width: 130px; }
+.safe-box td:last-child { font-weight: 700; }
+.modal-box { max-width: 780px; }

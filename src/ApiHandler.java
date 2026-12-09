@@ -141,7 +141,19 @@ public class ApiHandler {
         if (name.equals("listings")) return listings(me, p);
         if (name.equals("quote")) {
             String text = investments.quote(investor(me).getUsername(), p.get("id"), p.get("amount"));
-            return new Json().add("ok", true).add("quote", text).toString();
+            Json reply = new Json().add("ok", true).add("quote", text);
+            Campaign c = campaigns.findOrThrow(p.get("id"));
+            if (c instanceof SAFECampaign) {
+                SAFECampaign safe = (SAFECampaign) c;
+                double cost = c.calculateCost(Util.round2(Util.parseAmount(p.get("amount"), "Amount")));
+                String[][] rows = safe.scenarioRows(cost);
+                String[] items = new String[rows.length];
+                for (int i = 0; i < rows.length; i++) items[i] = Json.stringArray(rows[i]);
+                reply.addRaw("safe", new Json().add("intro", safe.scenarioIntro(cost))
+                        .addRaw("headings", Json.stringArray(SAFECampaign.SCENARIO_HEADINGS))
+                        .addRaw("rows", Json.array(items)).add("note", SAFECampaign.SCENARIO_NOTE).toString());
+            }
+            return reply.toString();
         }
         if (name.equals("invest")) {
             Investment inv = investments.invest(investor(me).getUsername(), p.get("id"), p.get("amount"), p.isTicked("risk"));
@@ -731,7 +743,13 @@ public class ApiHandler {
             c = campaigns.findOrThrow(p.get("id"));
             if (name.equals("pitchCoach")) campaigns.findOwned(founder(me).getUsername(), c.getId());
             if (name.equals("reviewAssistant")) admin(me);
-            if (name.equals("explainDeal")) numbers = investments.quote(investor(me).getUsername(), c.getId(), p.get("amount"));
+            if (name.equals("explainDeal")) {
+                numbers = investments.quote(investor(me).getUsername(), c.getId(), p.get("amount"));
+                if (c instanceof SAFECampaign) {
+                    double cost = c.calculateCost(Util.round2(Util.parseAmount(p.get("amount"), "Amount")));
+                    numbers += "\n" + ((SAFECampaign) c).describeScenarios(cost);
+                }
+            }
             if (name.equals("askAI")) {
                 investor(me);
                 String amount = AIFeatures.findAmount(p.get("question"));

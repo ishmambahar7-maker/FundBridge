@@ -8,6 +8,21 @@ public class Util {
         return String.format("$%,.2f", amount);
     }
 
+    /** Whole dollars with commas: $77,777 */
+    public static String wholeMoney(double amount) {
+        return String.format("$%,.0f", amount);
+    }
+
+    /** Short valuations: $6M, $1.5M, $750,000 */
+    public static String shortMoney(double amount) {
+        if (amount >= 1000000) {
+            double millions = Math.round(amount / 100000) / 10.0;   // one decimal place
+            if (millions == (long) millions) return "$" + (long) millions + "M";
+            return "$" + millions + "M";
+        }
+        return wholeMoney(amount);
+    }
+
     /** 12500.00 for the .txt files (no $ or commas). */
     public static String money2(double amount) {
         return String.format("%.2f", amount);

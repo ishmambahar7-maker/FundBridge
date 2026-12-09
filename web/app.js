@@ -1310,7 +1310,7 @@ function openInvest(id) {
     $("inv-quote-text").innerHTML = r.quote.split("\n").map(line => {
       const at = line.indexOf(": ");
       return at > 0 ? `<div class="qrow"><span>${esc(line.slice(0, at))}</span><b>${esc(line.slice(at + 2))}</b></div>` : `<p class="small muted">${esc(line)}</p>`;
-    }).join("");
+    }).join("") + (r.safe ? safeScenarioHtml(r.safe) : "");
     $("inv-quote").classList.remove("hidden");
     $("explain-box").innerHTML = `<h3>Explain This Deal (AI)</h3>
       <p class="small muted" style="margin:4px 0 10px">A plain-English explanation using only the numbers above.</p>
@@ -1464,6 +1464,20 @@ function renderMarket(card, m) {
       ${rows}
       ${sell}
     </div>`;
+}
+
+/** SAFE scenarios from Java: intro line, 5-column table, dilution note. */
+function safeScenarioHtml(safe) {
+  const head = safe.headings.map((h, i) => `<th class="${i > 0 ? "num" : ""}">${esc(h)}</th>`).join("");
+  const body = safe.rows.map(row => {
+    const cls = row[4] === "Loss" ? "loss" : (row[4] === "Break even" ? "" : "gain");
+    return `<tr>${row.map((cell, i) => `<td class="${i > 0 ? "num" : ""} ${i === 4 ? cls : ""}">${esc(cell)}</td>`).join("")}</tr>`;
+  }).join("");
+  return `<div class="safe-box">
+    <p class="small" style="margin:10px 0">${esc(safe.intro)}</p>
+    <div class="tablewrap"><table class="small"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+    <p class="small muted" style="margin-top:6px">${esc(safe.note)}</p>
+  </div>`;
 }
 
 function sellDialog(id, free, lastPrice) {

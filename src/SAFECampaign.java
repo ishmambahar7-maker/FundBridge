@@ -3,8 +3,12 @@
  * funding round, priced at the valuation cap or the round's price, whichever is lower.
  */
 public class SAFECampaign extends Campaign {
-    // Next-round valuations Java uses to build scenarios for the "Explain This Deal" AI feature
-    public static final double[] SCENARIO_ROUNDS = {1000000, 2000000, 5000000, 10000000};
+    // Next-round valuations for the invest dialog's scenarios, as multiples of the valuation cap
+    public static final double[] SCENARIO_MULTIPLES = {0.5, 1, 2, 5};
+    public static final String[] SCENARIO_HEADINGS = {
+        "If the next round values the company at", "You convert at", "Your ownership (before dilution)",
+        "Your stake would be worth", "Result"
+    };
 
     private double valuationCap;
 
@@ -30,12 +34,12 @@ public class SAFECampaign extends Campaign {
 
     @Override
     public String describeTerms() {
-        return "SAFE · " + Util.money(valuationCap) + " cap · converts at the next funding round";
+        return "SAFE · " + Util.wholeMoney(valuationCap) + " cap";
     }
 
     @Override
     public String describeHolding(Investment inv) {
-        return Util.money(inv.getAmount()) + " SAFE at " + Util.money(valuationCap) + " cap";
+        return "SAFE · " + Util.wholeMoney(valuationCap) + " cap · not converted yet";
     }
 
     /** Ownership % if the next round happens at roundValuation. Lower of cap or round price is used. */
@@ -44,17 +48,62 @@ public class SAFECampaign extends Campaign {
         return amount / priceBasis * 100;
     }
 
-    /** One line per scenario, calculated by Java so the AI only has to explain them. */
-    public String describeScenarios(double amount) {
-        String text = "";
-        for (int i = 0; i < SCENARIO_ROUNDS.length; i++) {
-            double round = SCENARIO_ROUNDS[i];
-            double basis = Math.min(valuationCap, round);
-            text += "If the next round values the company at " + Util.money(round)
-                    + ": converts at " + Util.money(basis) + " valuation, about "
-                    + String.format("%.4f", scenarioOwnership(amount, round)) + "% ownership\n";
+    /**
+     * The scenario table for the invest dialog: one row per next-round valuation
+     * (0.5x, 1x, 2x and 5x the cap) plus a final "never converts" row. 5 columns per row:
+     * round valuation, conversion valuation, ownership, stake value, result.
+     */
+    public String[][] scenarioRows(double amount) {
+        String[][] rows = new String[SCENARIO_MULTIPLES.length + 1][5];
+        for (int i = 0; i < SCENARIO_MULTIPLES.length; i++) {
+            double round = valuationCap * SCENARIO_MULTIPLES[i];
+            double conversion = Math.min(round, valuationCap);
+            double ownership = amount / conversion;            // a fraction, e.g. 0.0065
+            double stake = Util.round2(ownership * round);
+            String result;
+            if (round <= valuationCap) {
+                result = "Break even";                          // stake value equals the amount
+            } else {
+                double times = Math.round(round / valuationCap * 10) / 10.0;
+                result = times + "x your money";
+            }
+            rows[i][0] = Util.shortMoney(round);
+            rows[i][1] = Util.shortMoney(conversion);
+            rows[i][2] = String.format("%.2f%%", ownership * 100);
+            rows[i][3] = Util.wholeMoney(stake);
+            rows[i][4] = result;
         }
-        text += "If there is never another funding round or the company fails: the SAFE may never convert and the money can be lost.";
+        int last = SCENARIO_MULTIPLES.length;
+        rows[last][0] = "No next round, or the company fails";
+        rows[last][1] = "Never converts";
+        rows[last][2] = "-";
+        rows[last][3] = "Likely $0";
+        rows[last][4] = "Loss";
+        return rows;
+    }
+
+    /** The plain-English line shown above the table. */
+    public String scenarioIntro(double amount) {
+        return "You're investing " + Util.wholeMoney(amount) + " as a SAFE with a " + Util.wholeMoney(valuationCap)
+                + " cap. You get no shares now. Your money turns into shares at the company's next funding round, "
+                + "at the cap or the round's valuation, whichever is lower. You only make money if that round values "
+                + "the company above " + Util.wholeMoney(valuationCap) + ".";
+    }
+
+    public static final String SCENARIO_NOTE =
+            "Before dilution. New shares created at the round will make your final percentage a bit lower.";
+
+    /** The same scenarios as text, one per line, for the Explain This Deal AI prompt. */
+    public String describeScenarios(double amount) {
+        String[][] rows = scenarioRows(amount);
+        String text = scenarioIntro(amount) + "\nScenarios calculated by the platform:\n";
+        for (int i = 0; i < rows.length - 1; i++) {
+            text += "- " + SCENARIO_HEADINGS[0] + " " + rows[i][0] + ": " + SCENARIO_HEADINGS[1].toLowerCase() + " " + rows[i][1]
+                    + "; " + SCENARIO_HEADINGS[2].toLowerCase() + " " + rows[i][2] + "; " + SCENARIO_HEADINGS[3].toLowerCase()
+                    + " " + rows[i][3] + "; result: " + rows[i][4] + "\n";
+        }
+        text += "- No next round, or the company fails: never converts, likely $0, Loss\n";
+        text += SCENARIO_NOTE;
         return text;
     }
 

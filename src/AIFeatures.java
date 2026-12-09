@@ -125,7 +125,12 @@ public class AIFeatures {
         String prompt = "Explain this startup investment to a complete beginner in under 120 words. "
                 + "Use ONLY the numbers given below and never calculate new ones. Cover what they are buying, "
                 + "how they could make money, and what happens if the company fails. Do not tell them whether to invest.\n\n"
-                + "Company: " + c.getCompany() + " (" + c.getSector() + ")\n"
+                + (c instanceof SAFECampaign
+                    ? "This is a SAFE. Point out that a high ownership percentage from a low next-round valuation is NOT a gain "
+                      + "(the stake is still only worth the money put in), and that the investor only makes money if the next round "
+                      + "values the company above the cap. Also mention the case where it never converts. "
+                    : "")
+                + "\nCompany: " + c.getCompany() + " (" + c.getSector() + ")\n"
                 + "Deal: " + c.describeTerms() + "\n"
                 + "Numbers calculated by the platform:\n" + javaNumbers;
         String reply = AIHelper.ask(prompt);

@@ -136,8 +136,8 @@ public class InvestmentManager {
         } else if (c instanceof SAFECampaign) {
             SAFECampaign safe = (SAFECampaign) c;
             text += "Exact cost charged: " + Util.money(cost) + "\n";
-            text += "Terms: " + safe.describeTerms() + "\n";
-            text += safe.describeScenarios(cost);
+            text += "Valuation cap: " + Util.wholeMoney(safe.getValuationCap()) + "\n";
+            text += "Shares now: none (a SAFE converts at the next funding round)";
         } else if (c instanceof RevenueShareCampaign) {
             RevenueShareCampaign rs = (RevenueShareCampaign) c;
             text += "Exact cost charged: " + Util.money(cost) + "\n";
