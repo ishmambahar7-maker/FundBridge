@@ -69,7 +69,7 @@ public class SAFECampaign extends Campaign {
             }
             rows[i][0] = Util.shortMoney(round);
             rows[i][1] = Util.shortMoney(conversion);
-            rows[i][2] = String.format("%.2f%%", ownership * 100);
+            rows[i][2] = String.format("%.3f%%", ownership * 100);
             rows[i][3] = Util.wholeMoney(stake);
             rows[i][4] = result;
         }
