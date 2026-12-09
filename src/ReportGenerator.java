@@ -132,6 +132,14 @@ public class ReportGenerator {
      * Investor names are never shown: they appear as Investor 1, 2, 3...
      * Equity shows shares and % owned; SAFE and revenue share show amounts and terms.
      */
+    /** Short note after an investor's name in the cap table. Issued shares need no note. */
+    private String statusNote(String status) {
+        if (status.equals(Investment.ACTIVE)) return " (pledged, in escrow)";
+        if (status.equals(Investment.EXITED)) return " (paid out at exit)";
+        if (status.equals(Investment.WRITTEN_OFF)) return " (written off)";
+        return "";
+    }
+
     public String[][] capTableRows(Campaign c) {
         Investment[] list = investments.getForCampaign(c.getId());
         String[][] rows = new String[c.getOwnerCount() + list.length + 2][3];
@@ -148,10 +156,34 @@ public class ReportGenerator {
                         String.format("%.3f%%", shares / totalShares * 100)};
                 n++;
             }
+            // One row per investor: someone who invested twice, or also bought on the
+            // secondary market, is added up into a single row (grouped by username and status).
+            String[] who = new String[list.length];
+            String[] status = new String[list.length];
+            double[] units = new double[list.length];
+            boolean[] fromMarket = new boolean[list.length];
+            int people = 0;
             for (int i = 0; i < list.length; i++) {
-                rows[n] = new String[]{"Investor " + (i + 1) + " (" + list[i].getStatus() + ")",
-                        String.format("%,.0f", list[i].getUnits()),
-                        String.format("%.3f%%", list[i].getUnits() / totalShares * 100)};
+                Investment inv = list[i];
+                if (inv.getUnits() <= 0) continue;
+                int found = -1;
+                for (int k = 0; k < people; k++) {
+                    if (who[k].equalsIgnoreCase(inv.getInvestorUsername()) && status[k].equals(inv.getStatus())) found = k;
+                }
+                if (found == -1) {
+                    found = people;
+                    who[found] = inv.getInvestorUsername();
+                    status[found] = inv.getStatus();
+                    people++;
+                }
+                units[found] += inv.getUnits();
+                if (inv.getOrigin().equals(Investment.SECONDARY)) fromMarket[found] = true;
+            }
+            for (int k = 0; k < people; k++) {
+                String label = "Investor " + (k + 1) + statusNote(status[k]);
+                if (fromMarket[k]) label += " (bought on market)";
+                rows[n] = new String[]{label, String.format("%,.0f", units[k]),
+                        String.format("%.3f%%", units[k] / totalShares * 100)};
                 n++;
             }
             rows[n] = new String[]{"TOTAL", String.format("%,.0f", totalShares), "100.000%"};
@@ -164,7 +196,7 @@ public class ReportGenerator {
                 n++;
             }
             for (int i = 0; i < list.length; i++) {
-                rows[n] = new String[]{"Investor " + (i + 1) + " (" + list[i].getStatus() + ")",
+                rows[n] = new String[]{"Investor " + (i + 1) + statusNote(list[i].getStatus()),
                         Util.money(list[i].getAmount()), c.describeHolding(list[i])};
                 n++;
             }
