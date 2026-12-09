@@ -9,3 +9,9 @@ ai_log.txt
 ai/
 out/
 *.zip
+video/
+*.mov
+*.mp4
+data_*/
+*_Report.docx
+*_Report.pdf
