@@ -54,6 +54,7 @@ public class AIFeatures {
         String reply = AIHelper.ask(prompt);
         AIHelper.log(username, "REVIEW_ASSISTANT", c.getId(), reply);
 
+        reply = addRecommendLabel(reply);
         String value = findValue(reply, "RECOMMEND:").toUpperCase();
         String badge = AIResult.UNKNOWN;
         if (value.indexOf("REVIEW") >= 0) badge = "REVIEW CAREFULLY";
@@ -277,6 +278,28 @@ public class AIFeatures {
     }
 
     /** The text after a label on its line, e.g. findValue("SCORE: 7/10", "SCORE:") gives "7/10". */
+    /**
+     * The AI sometimes writes just "REJECT" on the first line instead of "RECOMMEND: REJECT".
+     * If so, add the label so the badge and the concerns can still be read.
+     */
+    public static String addRecommendLabel(String reply) {
+        if (!findValue(reply, "RECOMMEND:").isEmpty()) return reply;
+        String[] lines = cleanReply(reply).split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            String upper = line.toUpperCase();
+            if (upper.indexOf("REJECT") == 0 || upper.indexOf("APPROVE") == 0 || upper.indexOf("REVIEW") == 0) {
+                lines[i] = "RECOMMEND: " + line;
+                String fixed = "";
+                for (int k = 0; k < lines.length; k++) fixed += (k > 0 ? "\n" : "") + lines[k];
+                return fixed;
+            }
+            return reply;   // first line is something else: leave the reply as it is
+        }
+        return reply;
+    }
+
     public static String findValue(String reply, String label) {
         String[] lines = cleanReply(reply).split("\n");
         for (int i = 0; i < lines.length; i++) {
