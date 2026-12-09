@@ -281,7 +281,8 @@ public class AIFeatures {
             text += " " + c.getFundItem(i) + " " + Util.money(c.getFundAmount(i)) + ";";
             fundTotal += c.getFundAmount(i);
         }
-        text += " total " + Util.money(fundTotal) + (Math.abs(fundTotal - c.getMaximum()) < 0.01
+        if (c.getFundCount() == 0) text += " not filled in yet";
+        else text += " total " + Util.money(fundTotal) + (Math.abs(fundTotal - c.getMaximum()) < 0.01
                 ? " (equal to the maximum, as the platform requires)" : " (the maximum is " + Util.money(c.getMaximum()) + ")");
         text += "\nRisks stated by the founder: " + c.getRisk(0) + "; " + c.getRisk(1) + "; " + c.getRisk(2);
         text += "\n(All numbers above were calculated by FundBridge. Use them exactly as given and do not work out new averages, ages or totals.)";
