@@ -45,9 +45,19 @@ public class Main {
 
         try {
             Server server = new Server(new ApiHandler(users, wallets, campaigns, investments, market, files, reports));
-            int port = server.start(PORT);
-            System.out.println("Platform date: " + PlatformClock.todayText());
-            System.out.println("FundBridge is running. Open http://localhost:" + port + " in your browser.");
+            // On a hosting service (e.g. Render) the PORT environment variable is set: use exactly that port,
+            // reachable from outside. Locally it is not set, so we stay on localhost from 8080 upwards.
+            String envPort = System.getenv("PORT");
+            int port;
+            if (envPort != null && !envPort.trim().isEmpty()) {
+                port = server.start("0.0.0.0", Integer.parseInt(envPort.trim()), 1);
+                System.out.println("Platform date: " + PlatformClock.todayText());
+                System.out.println("FundBridge is running on port " + port + ".");
+            } else {
+                port = server.start(PORT);
+                System.out.println("Platform date: " + PlatformClock.todayText());
+                System.out.println("FundBridge is running. Open http://localhost:" + port + " in your browser.");
+            }
             System.out.println("Demo logins: admin / admin123, founders aisha ben cara dev, investors ishmam lina pro (password demo123)");
             System.out.println("Press Ctrl+C here to stop.");
         } catch (Exception e) {

@@ -64,22 +64,41 @@ public class AIHelper {
         }
     }
 
-    /** Reads KEY=value from config.txt. Missing file or key gives an AIServiceException. */
+    public static final String DEFAULT_API_URL = "https://api.ilmu.ai/v1/chat/completions";
+    public static final String DEFAULT_MODEL = "ilmu-glm-5.3";
+
+    /**
+     * Reads a setting: first KEY=value from config.txt (when that file exists), otherwise the
+     * environment variable with the same name (used on Render, where there is no config.txt).
+     * API_URL and MODEL fall back to the ILMU defaults; only a missing API_KEY is an error.
+     */
     public static String readConfig(String key) throws AIServiceException {
+        String value = null;
         File file = new File(CONFIG_FILE);
-        if (!file.exists()) {
-            throw new AIServiceException("config.txt not found. Copy config.example.txt to config.txt and add your key.");
-        }
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                line = line.trim();
-                if (line.indexOf(key + "=") == 0) return line.substring(key.length() + 1).trim();
+        if (file.exists()) {
+            try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    line = line.trim();
+                    if (line.indexOf(key + "=") == 0) {
+                        value = line.substring(key.length() + 1).trim();
+                        break;
+                    }
+                }
+            } catch (IOException e) {
+                throw new AIServiceException("Could not read config.txt.");
             }
-        } catch (IOException e) {
-            throw new AIServiceException("Could not read config.txt.");
+        } else {
+            value = System.getenv(key);
         }
-        throw new AIServiceException("config.txt has no " + key + "= line.");
+        if (value != null && !value.trim().isEmpty()) return value.trim();
+
+        if (key.equals("API_URL")) return DEFAULT_API_URL;
+        if (key.equals("MODEL")) return DEFAULT_MODEL;
+        if (key.equals("API_KEY")) {
+            throw new AIServiceException("No AI key found. Put API_KEY in config.txt or set the API_KEY environment variable.");
+        }
+        throw new AIServiceException("No " + key + " found in config.txt or the environment.");
     }
 
     /** Makes text safe inside a JSON string: \ and " get a backslash, new lines become \n. */

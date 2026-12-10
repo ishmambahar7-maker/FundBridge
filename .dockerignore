@@ -1,0 +1,10 @@
+config.txt
+config.off
+data/
+out/
+bin/
+ai/
+ai_log.txt
+reports/
+prototype/
+*.zip

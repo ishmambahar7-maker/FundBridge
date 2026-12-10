@@ -23,12 +23,20 @@ public class Server implements HttpHandler {
         this.api = api;
     }
 
-    /** Starts on the first free port from startPort upwards and returns the port used. */
+    /** Starts on the first free port from startPort upwards (on this computer only) and returns the port used. */
     public int start(int startPort) throws IOException {
+        return start("localhost", startPort, 10);
+    }
+
+    /**
+     * Starts on host, trying up to tries ports from startPort upwards, and returns the port used.
+     * Locally host is "localhost"; on a hosting service such as Render it is "0.0.0.0" so the outside world can reach it.
+     */
+    public int start(String host, int startPort, int tries) throws IOException {
         IOException last = null;
-        for (int port = startPort; port < startPort + 10; port++) {
+        for (int port = startPort; port < startPort + tries; port++) {
             try {
-                server = HttpServer.create(new InetSocketAddress("localhost", port), 0);
+                server = HttpServer.create(new InetSocketAddress(host, port), 0);
                 server.createContext("/", this);   // this object handles every request (see handle below)
                 // A pool of threads so a slow AI call (up to ~10 s) never freezes other clicks.
                 // It runs requests; it does not store any of our objects.
